@@ -416,8 +416,13 @@ theorem exists_rank_mm_le_rpow (K : Type*) [CommRing K] {τ : ℝ} (hτ : omega 
 
 /-! ### The exponent is the rank exponent -/
 
-/-- The *rank exponent* of matrix multiplication over `K`: the infimum of the `τ` such that, for
-some `v ≥ 2`, the tensor `⟨v, v, v⟩` has a rank decomposition with at most `v ^ τ` terms. -/
+/-- The *rank exponent* of matrix multiplication over `K`: `sInf` of the set of `τ` such that, for
+some `v ≥ 2`, the tensor `⟨v, v, v⟩` has a rank decomposition with at most `v ^ τ` terms.
+
+It is meant for a nontrivial `K`. Then the set is nonempty and bounded below by `2` (the flattening
+bound), so `rankExponent K` is its infimum (`omega_eq_rankExponent`). Over the zero ring,
+`Rank 0 (mm v v v)` holds, every real `τ` is in the set, and `sInf` returns Lean's junk value `0`
+for a set that is not bounded below. -/
 noncomputable def rankExponent (K : Type*) [CommSemiring K] : ℝ :=
   sInf {τ : ℝ | ∃ v r : ℕ, 2 ≤ v ∧ Rank r (mm v v v : Tensor K _ _ _) ∧ (r : ℝ) ≤ (v : ℝ) ^ τ}
 
@@ -439,10 +444,23 @@ private theorem two_le_of_mem_rankExponent_set {K : Type*} [CommRing K] [Nontriv
   exact (Real.rpow_le_rpow_left_iff hv1).1 h2
 
 /-- **Strassen's characterization of the exponent** ([Bürgisser, Clausen and
-Shokrollahi][BurgisserClausenShokrollahi1997], Chapter 15): over every nontrivial commutative ring,
-the exponent of matrix multiplication by circuits is the rank exponent. Block recursion
-(`admissibleExponent_of_rank`) gives `omega K ≤ rankExponent K`, and the rank extraction
-(`exists_rank_mm_le_rpow`) gives the converse. -/
+Shokrollahi][BurgisserClausenShokrollahi1997], §15.1, Proposition (15.1), p. 376): over every
+nontrivial commutative ring, the exponent of matrix multiplication by circuits is the rank
+exponent. Block recursion (`admissibleExponent_of_rank`) gives `omega K ≤ rankExponent K`, and the
+rank extraction (`exists_rank_mm_le_rpow`) gives the converse.
+
+Source and model. The source states the equality over a field. There, `ω` is defined by the
+number of arithmetic operations of division-free formal computations, and the rank side by the
+asymptotic bound `R(⟨h, h, h⟩) = O(h ^ τ)`. Here:
+* `omega K` counts all gates of division-free formal circuits (`ComputesMatMul`): additions,
+  multiplications and constants, each of cost one;
+* `rankExponent K` takes the infimum over the `τ` for which a single format `v ≥ 2` has
+  `R(⟨v, v, v⟩) ≤ v ^ τ`. This single-format infimum equals the source's asymptotic one (tensor
+  powers give one direction, a large `h` the other), but this file proves the equality with
+  `omega K` for the single-format version directly;
+* the ring is any nontrivial commutative ring. The rank extraction evaluates the formal identity
+  in `K[t][s]` (`rank_mm_two_mul_size`), and the bound `2 ≤ τ` comes from the flattening bound
+  (`Tensor.mul_self_le_of_rank_mm`). -/
 theorem omega_eq_rankExponent (K : Type*) [CommRing K] [Nontrivial K] :
     omega K = rankExponent K := by
   have hbdd : BddBelow {τ : ℝ | ∃ v r : ℕ, 2 ≤ v ∧ Rank r (mm v v v : Tensor K _ _ _) ∧
