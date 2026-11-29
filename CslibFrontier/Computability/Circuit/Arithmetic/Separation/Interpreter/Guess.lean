@@ -183,6 +183,9 @@ theorem nds_comb (c : R) (n : ℕ) : (comb c n).nds = 2 * n + 1 := by
   | zero => rfl
   | succ n ih => simp only [comb, nds, ih]; omega
 
+omit [CommRing R] in
+theorem nds_pos (K : KT R) : 0 < K.nds := by cases K <;> simp [nds]
+
 theorem nds_expand (B : ℕ) (K : KT R) : (K.expand B).nds ≤ K.nds * (2 * B + 1) := by
   induction K with
   | none => simp [expand, nds]

@@ -48,6 +48,17 @@ variable {A : Type} [CommRing A] {θ : List Bool → A}
   | c, a :: x, b :: y => xor a (xor b c) :: addc (maj a b c) x y
   | _, _, _ => []
 
+theorem length_addc (c : Bool) {x y : List Bool} (h : x.length = y.length) : (addc c x y).length =
+    x.length := by
+  induction x generalizing c y with
+  | nil => simp [addc]
+  | cons a x ih =>
+    cases y with
+    | nil => simp at h
+    | cons b y =>
+      simp only [List.length_cons, Nat.add_right_cancel_iff] at h
+      simp [addc, ih _ h]
+
 /-- **Paper: proof of Proposition prop:approx-acc, the counter adds.** The program's sum is the sum
 modulo 2 ^ length. -/
 theorem val_addc (c : Bool) {x y : List Bool} (h : x.length = y.length) :
