@@ -136,7 +136,7 @@ theorem card_orbits_removeNone_fixed (f : Perm (Option α)) (hn : f none = none)
       Nat.card (Quotient (Perm.SameCycle.setoid (removeNone f))) + 1 := by
   classical
   have he : (removeNone f).optionCongr = f := by
-    rw [map_equiv_removeNone, hn, swap_self]; rfl
+    rw [map_equiv_removeNone, hn, swap_self, ← Equiv.Perm.one_def, one_mul]
   exact he ▸ card_orbits_optionCongr (removeNone f)
 
 omit [DecidableEq α] in
@@ -147,7 +147,7 @@ theorem sameCycle_removeNone (f : Perm (Option α)) (a b : α) :
   classical
   by_cases hn : f none = none
   · have he : (removeNone f).optionCongr = f := by
-      rw [map_equiv_removeNone, hn, swap_self]; rfl
+      rw [map_equiv_removeNone, hn, swap_self, ← Equiv.Perm.one_def, one_mul]
     exact he ▸ (sameCycle_optionCongr _ _ _).symm
   · exact sameCycle_removeNone_iff f hn a b
 
@@ -176,8 +176,8 @@ theorem removeNone_mul_optionCongr (f : Perm (Option α)) (g : Perm α) :
   apply Equiv.optionCongr_injective
   have hm : (removeNone f * g).optionCongr = (removeNone f).optionCongr * g.optionCongr := by
     ext (_ | _) <;> rfl
-  rw [hm, map_equiv_removeNone, map_equiv_removeNone,
-    show (f * g.optionCongr) none = f none from rfl, mul_assoc]
+  have hnone : (f * g.optionCongr) none = f none := rfl
+  rw [hm, map_equiv_removeNone, map_equiv_removeNone, hnone, mul_assoc]
 
 omit [DecidableEq α] in
 /-- Transporting a permutation retains its complete orbit count. -/
@@ -210,7 +210,8 @@ theorem card_orbits_removeNone_balance (f : Perm (Option α)) (g : Perm α) :
   classical
   have h₁ := card_orbits_removeNone_add (f * g.optionCongr)
   have h₂ := card_orbits_removeNone_add f
-  rw [show (f * g.optionCongr) none = f none from rfl] at h₁
+  have hnone : (f * g.optionCongr) none = f none := rfl
+  rw [hnone] at h₁
   omega
 
 private theorem card_orbits_twoPoints (f : Perm α) (a b : α) (hab : a ≠ b)
@@ -220,7 +221,7 @@ private theorem card_orbits_twoPoints (f : Perm α) (a b : α) (hab : a ≠ b)
   let e := Equiv.optionSubtypeNe a
   let f' := e.symm.permCongr f
   let : Subsingleton {x : α // x ≠ a} := ⟨fun x y => Subtype.ext <|
-    ((cover x).resolve_left x.2).trans ((cover y).resolve_left y.2).symm⟩
+    ((cover x).resolve_left x.property).trans ((cover y).resolve_left y.property).symm⟩
   let : Nonempty (Quotient (Perm.SameCycle.setoid (removeNone f'))) := ⟨Quotient.mk _ ⟨b, hab.symm⟩⟩
   have hc := card_orbits_removeNone_add f'
   have hfix : f' none = none ↔ f a = a := by
@@ -240,10 +241,11 @@ theorem card_orbits_mul_swap (f : Perm α) (a b : α) (hab : a ≠ b) :
     (¬ f.SameCycle a b →
       Nat.card (Quotient (Perm.SameCycle.setoid (f * swap a b))) + 1 =
         Nat.card (Quotient (Perm.SameCycle.setoid f))) := by
-  classical
-  generalize hn : Nat.card α = n
-  induction n using Nat.strong_induction_on generalizing α with
-  | ind n ih =>
+  rename_i decEq _
+  induction α using Finite.induction_subsingleton_or_nontrivial generalizing decEq with
+  | hbase α => exact (hab (Subsingleton.elim a b)).elim
+  | hstep α ih =>
+    classical
     by_cases hex : ∃ c : α, c ≠ a ∧ c ≠ b
     · obtain ⟨c, hca, hcb⟩ := hex
       let e := Equiv.optionSubtypeNe c
@@ -251,8 +253,9 @@ theorem card_orbits_mul_swap (f : Perm α) (a b : α) (hab : a ≠ b) :
       let a' : {x : α // x ≠ c} := ⟨a, hca.symm⟩
       let b' : {x : α // x ≠ c} := ⟨b, hcb.symm⟩
       have hab' : a' ≠ b' := fun h => hab (congrArg Subtype.val h)
-      have hlt : Nat.card {x : α // x ≠ c} < n := hn ▸ Finite.card_subtype_lt (not_not.mpr rfl)
-      have hi := ih _ hlt (removeNone f') a' b' hab' rfl
+      have hlt : Nat.card {x : α // x ≠ c} < Nat.card α :=
+        Finite.card_subtype_lt (not_not.mpr rfl)
+      have hi := ih _ hlt (removeNone f') a' b' hab'
       have hsame : Perm.SameCycle (removeNone f') a' b' ↔ f.SameCycle a b := by
         rw [sameCycle_removeNone]
         exact (Perm.sameCycle_equiv_iff e f' f
@@ -340,28 +343,23 @@ theorem removeNone_splice_none (f : Perm α) (h k : α) :
 /-- The second inserted end is a singleton face exactly for coincident corners. -/
 theorem splice_none_fixed_iff (f : Perm α) (h k : α) :
     splice f h k none = none ↔ h = k := by
-  by_cases hk : h = k
-  · subst k; simp [splice]
-  · simp [splice, swap_apply_def, hk]
+  by_cases hk : h = k <;> simp [splice, swap_apply_def, hk]
 
 /-- Removing both inserted ends leaves precisely the incoming-successor swap. -/
 theorem removeNone_removeNone_splice (f : Perm α) (h k : α) :
     removeNone (removeNone (splice f h k)) = swap h k * f := by
   apply Equiv.optionCongr_injective
-  rw [map_equiv_removeNone, removeNone_splice_none, removeNone_splice]
-  rw [← mul_assoc, swap_comm none (some k), swap_mul_self, one_mul]
+  rw [map_equiv_removeNone, removeNone_splice_none, removeNone_splice,
+    ← mul_assoc, swap_comm none (some k), swap_mul_self, one_mul]
 
 /-- Exact face count before distinguishing the equal-corner and two-corner cases. -/
 theorem card_orbits_splice [Finite α] (f : Perm α) (h k : α) :
     Nat.card (Quotient (Perm.SameCycle.setoid (splice f h k))) =
       Nat.card (Quotient (Perm.SameCycle.setoid (swap h k * f))) +
         if h = k then 1 else 0 := by
-  have h₁ := card_orbits_removeNone_add (splice f h k)
   have h₂ := card_orbits_removeNone (removeNone (splice f h k))
-    (by rw [removeNone_splice_none]; simp)
-  rw [removeNone_removeNone_splice] at h₂
-  rw [← h₂] at h₁
-  simpa only [splice_none_fixed_iff] using h₁
+    (by simp [removeNone_splice_none])
+  simp only [card_orbits_removeNone_add, ← h₂, removeNone_removeNone_splice, splice_none_fixed_iff]
 
 /-- Cofacial corners, including coincident corners, gain exactly one face. -/
 theorem card_orbits_splice_sameCycle [Finite α] (f : Perm α) (h k : α)
@@ -370,9 +368,8 @@ theorem card_orbits_splice_sameCycle [Finite α] (f : Perm α) (h k : α)
       Nat.card (Quotient (Perm.SameCycle.setoid f)) + 1 := by
   rw [card_orbits_splice]
   by_cases hk : h = k
-  · subst k; rw [swap_self]; simp only [↓reduceIte]; rfl
-  · have he := (card_orbits_swap_mul f h k hk).1 hc
-    simp only [hk, ite_false, Nat.add_zero, he]
+  · simp [hk, ← Equiv.Perm.one_def]
+  · simp [hk, (card_orbits_swap_mul f h k hk).1 hc]
 
 /-- Different face cycles merge, so the total face count decreases by one. -/
 theorem card_orbits_splice_of_not_sameCycle [Finite α] (f : Perm α) (h k : α)
@@ -380,8 +377,7 @@ theorem card_orbits_splice_of_not_sameCycle [Finite α] (f : Perm α) (h k : α)
     Nat.card (Quotient (Perm.SameCycle.setoid (splice f h k))) + 1 =
       Nat.card (Quotient (Perm.SameCycle.setoid f)) := by
   have hk : h ≠ k := fun he => hc (he ▸ Perm.SameCycle.rfl)
-  rw [card_orbits_splice]
-  simp only [hk, ite_false, Nat.add_zero]
+  simp only [card_orbits_splice, hk, ite_false, Nat.add_zero]
   exact (card_orbits_swap_mul f h k hk).2 hc
 
 end Equiv.Perm.CycleSurgery

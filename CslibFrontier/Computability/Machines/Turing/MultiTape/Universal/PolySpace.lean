@@ -18,6 +18,8 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Data.BitString.ShortWords
 import Mathlib.Data.List.GetD
+import Mathlib.Data.List.MinMax
+import CslibFrontier.Foundations.Data.List.Blocks
 
 /-!
 # Polynomial-space simulation and configuration-count clocks
@@ -79,10 +81,9 @@ variable (d : Desc) (x : List ℕ) (b : ℕ)
 /-- Iterating `fun c => (step d x c).1` from `run d x j` advances `run d x` by `m` steps. -/
 theorem step_fst_iterate_run (j m : ℕ) :
     (fun c => (step d x c).1)^[m] (run d x j) = run d x (j + m) := by
-  induction m with
-  | zero => rfl
-  | succ m ih =>
-    rw [Function.iterate_succ_apply', ih, ← Nat.add_assoc, ← run_succ]
+  have h : Function.Semiconj Prod.fst (stepOut d x) (fun c => (step d x c).1) := fun _ => rfl
+  simpa only [run, Nat.add_comm j m, Function.iterate_add_apply] using
+    (h.iterate_right m ((stepOut d x)^[j] (init d, []))).symm
 
 /-- A halted simulated configuration is a fixed point of `step`, emitting no output. -/
 theorem step_of_state_eq_none {c : SCfg} (h : c.state = none) :
@@ -94,14 +95,11 @@ theorem stepOut_iterate_eq_of_state_eq_none {t T : ℕ}
     (hhalt : (run d x t).state = none) (hT : t ≤ T) :
     (stepOut d x)^[T] (init d, []) = (stepOut d x)^[t] (init d, []) := by
   obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le hT
-  clear hT
-  induction k with
-  | zero => rfl
-  | succ k ih =>
-    rw [← Nat.add_assoc, Function.iterate_succ_apply', ih]
-    have hcfg : ((stepOut d x)^[t] (init d, [])).1 = run d x t := rfl
-    simp only [stepOut, hcfg, step_of_state_eq_none d x hhalt, Option.toList_none, List.append_nil]
-    exact Prod.mk.eta
+  rw [Nat.add_comm t k, Function.iterate_add_apply]
+  refine Function.iterate_fixed ?_ k
+  rcases hp : ((stepOut d x)^[t] (init d, [])) with ⟨c, out⟩
+  have hc : c.state = none := by simpa only [run, hp] using hhalt
+  simp only [stepOut, step_of_state_eq_none d x hc, Option.toList_none, List.append_nil]
 
 /-- Once `run d x t` has halted, `run d x T = run d x t` for all `T ≥ t`. -/
 theorem run_eq_of_state_eq_none {t T : ℕ}
@@ -219,14 +217,11 @@ theorem budgetStep_iterate_eq_of_le {t T : ℕ}
     (hhalt : ((budgetStep d x b)^[t] (init d, [])).1.state.isNone = true) (hT : t ≤ T) :
     (budgetStep d x b)^[T] (init d, []) = (budgetStep d x b)^[t] (init d, []) := by
   obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le hT
-  clear hT
-  induction k with
-  | zero => rfl
-  | succ k ih =>
-    rw [← Nat.add_assoc, Function.iterate_succ_apply', ih]
-    obtain ⟨_, -, heq, -⟩ := budgetStep_iterate d x b t
-    exact budgetStep_of_state_eq_none d x b (Option.isNone_iff_eq_none.mp hhalt)
-      (by simpa only [heq] using List.length_take_le _ _)
+  rw [Nat.add_comm t k, Function.iterate_add_apply]
+  obtain ⟨_, -, heq, -⟩ := budgetStep_iterate d x b t
+  exact Function.iterate_fixed
+    (budgetStep_of_state_eq_none d x b (Option.isNone_iff_eq_none.mp hhalt)
+      (by simpa only [heq] using List.length_take_le _ _)) k
 
 /-- Once `budgetedUniversal (d, x, t, b)` reports halting, increasing the step count `t ≤ T` leaves
 its result unchanged. -/
@@ -248,23 +243,21 @@ theorem exists_budgetedUniversal_le_two_pow {t : ℕ}
   let t₀ := Nat.find hex
   have ht₀ : ((budgetStep d x b)^[t₀] (init d, [])).1.state.isNone = true := Nat.find_spec hex
   have ht₀_le : t₀ ≤ t := Nat.find_min' hex hhalt
-  have hstep :
-      ∀ k < t₀, (eCfg (step d x ((budgetStep d x b)^[k] (init d, [])).1).1).length ≤ b := by
-    intro k hk
+  have hstep (k : ℕ) (hk : k < t₀) :
+      (eCfg (step d x ((budgetStep d x b)^[k] (init d, [])).1).1).length ≤ b := by
     by_contra hnot
     have hfix : Function.IsFixedPt (budgetStep d x b) ((budgetStep d x b)^[k] (init d, [])) := by
       simp only [Function.IsFixedPt, budgetStep, hnot, ↓reduceIte]
     rw [← Nat.sub_add_cancel hk.le, Function.iterate_add_apply, hfix.iterate (t₀ - k)] at ht₀
     exact Nat.find_min hex hk ht₀
   have hfst : ∀ k ≤ t₀, ((budgetStep d x b)^[k] (init d, [])).1 = run d x k := by
-    intro k hk
+    intro k
     induction k with
-    | zero => rfl
+    | zero => exact fun _ => rfl
     | succ k ih =>
-      have hle := hstep k (Nat.lt_of_succ_le hk)
-      rw [Function.iterate_succ_apply', budgetStep]
-      split_ifs
-      rw [ih (Nat.le_of_succ_le hk), run_succ]
+      intro hk
+      rw [Function.iterate_succ_apply', budgetStep, ite_eq_left (hstep k (Nat.lt_of_succ_le hk)),
+        ih (Nat.le_of_succ_le hk), run_succ]
   have hb : ∀ k < t₀, (eCfg (run d x (k + 1))).length ≤ b := fun k hk => by
     simpa only [hfst k hk.le, ← run_succ] using hstep k hk
   exact ⟨t₀,
@@ -285,12 +278,12 @@ theorem exists_budgetedUniversal_eq_true_iff (out : List ℕ) {T : ℕ} (hT : 2 
 
 private lemma listMax_le_length_encList_encUnary (x : List ℕ) :
     x.foldr max 0 ≤ (encList encUnary x).length := by
-  induction x with
-  | nil => rfl
-  | cons a x ih =>
-    simp only [List.foldr_cons, encList_cons, List.length_append, length_frame, encUnary_apply,
-      List.length_replicate]
-    omega
+  refine List.max_le_of_forall_le _ _ fun a ha => ?_
+  calc
+    a = (encUnary a).length := by simp [encUnary_apply]
+    _ ≤ (x.map fun k => (encUnary k).length).sum :=
+      List.le_sum_of_mem (List.mem_map_of_mem ha)
+    _ ≤ _ := sum_length_le_length_encList encUnary x
 
 /-- **`budgetedUniversal` is computable in polynomial space** (in fact linear space) with respect
 to `eInS` and `eOut`. -/
@@ -337,14 +330,6 @@ theorem boundsAt_succ (j : ℕ) :
 theorem boundsSpace_eq_sum_map (bounds : List (ℕ × ℕ)) :
     boundsSpace bounds = (bounds.map fun p => p.1 + p.2 + 1).sum := by
   simp [boundsSpace, List.length_flatMap]
-
-private lemma sum_map_eq_sum_range {α : Type} (defVal : α) (l : List α) (f : α → ℕ) :
-    (l.map f).sum = ∑ i ∈ Finset.range l.length, f (l.getD i defVal) := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    rw [List.map_cons, List.sum_cons, ih, List.length_cons, Finset.sum_range_succ']
-    simp [Nat.add_comm]
 
 theorem length_boundsAt (j : ℕ) : (boundsAt d x j).length = d.tapes := by
   induction j with
@@ -407,7 +392,8 @@ theorem card_visited_eq_boundsAt (j : ℕ) {i : ℕ} (hi : i < d.tapes) :
 
 /-- **`boundsSpace (boundsAt d x j)` equals `simSpace d x j`.** -/
 theorem boundsSpace_boundsAt (j : ℕ) : boundsSpace (boundsAt d x j) = simSpace d x j := by
-  rw [boundsSpace_eq_sum_map, sum_map_eq_sum_range (0, 0), length_boundsAt, simSpace]
+  rw [boundsSpace_eq_sum_map, ← List.sum_range_getD_eq_sum_map _ (0, 0),
+    length_boundsAt, simSpace]
   exact Finset.sum_congr rfl fun i hi =>
     (card_visited_eq_boundsAt d x j (Finset.mem_range.mp hi)).symm
 

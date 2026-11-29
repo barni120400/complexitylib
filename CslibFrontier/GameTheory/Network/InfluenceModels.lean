@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Combinatorics.Digraph.Layered
 public import Mathlib.MeasureTheory.Constructions.Pi
 public import Mathlib.MeasureTheory.Integral.Bochner.Basic
 public import Mathlib.MeasureTheory.Measure.Lebesgue.Basic
+import CslibFrontier.Foundations.Data.Finset.ApplyUpdate
 import CslibFrontier.Foundations.MeasureTheory.Integral.PiUpdate
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Algebra.Order.BigOperators.Ring.Finset
@@ -258,16 +259,14 @@ noncomputable def thresholdStep (θ : V → ℝ) (A : Finset V) : Finset V :=
 @[simp]
 theorem mem_thresholdStep {θ : V → ℝ} {A : Finset V} {v : V} :
     v ∈ M.thresholdStep θ A ↔ v ∈ A ∨ θ v ≤ M.thresholdFn v A := by
-  unfold thresholdStep
-  simp
+  simp [thresholdStep]
 
 theorem subset_thresholdStep (θ : V → ℝ) (A : Finset V) : A ⊆ M.thresholdStep θ A :=
   fun _ hv => M.mem_thresholdStep.mpr (Or.inl hv)
 
-theorem thresholdStep_mono (θ : V → ℝ) : Monotone (M.thresholdStep θ) := by
-  intro A B hAB v hv
-  exact M.mem_thresholdStep.mpr <|
-    (M.mem_thresholdStep.mp hv).imp (fun hvA => hAB hvA) fun hle => hle.trans (M.monotone v hAB)
+theorem thresholdStep_mono (θ : V → ℝ) : Monotone (M.thresholdStep θ) :=
+  fun _ _ hAB _ hv => M.mem_thresholdStep.mpr <|
+    (M.mem_thresholdStep.mp hv).imp (fun hvA => hAB hvA) fun hle => hle.trans (M.monotone _ hAB)
 
 /-- Final active set after `|V|` progressive steps from seed set `S` under thresholds `θ`
 ([Kleinberg2007], Section 24.4, p. 623). -/
@@ -475,9 +474,8 @@ theorem influence_eq_sum_activeSetProb (S : Finset V) :
     M.influence S = ∑ A : Finset V, M.activeSetProb S A * (A.card : ℝ) :=
   M.integral_thresholdFinal_eq_sum S fun A => (A.card : ℝ)
 
-theorem monotone_influence : Monotone M.influence := by
-  intro A B hAB
-  exact integral_mono (M.integrable_of_finset A fun X => (X.card : ℝ))
+theorem monotone_influence : Monotone M.influence := fun A B hAB =>
+  integral_mono (M.integrable_of_finset A fun X => (X.card : ℝ))
     (M.integrable_of_finset B fun X => (X.card : ℝ)) fun θ =>
     Nat.cast_le.mpr (Finset.card_le_card (M.thresholdFinal_mono_seed θ hAB))
 
@@ -502,17 +500,12 @@ theorem influence_eq_card_univ_of_forall_eq_one {S : Finset V}
   have hae : ∀ᵐ θ ∂thresholdMeasure V,
       ((M.thresholdFinal θ S).card : ℝ) = (Fintype.card V : ℝ) := by
     filter_upwards [ae_mem_Ioo_thresholdMeasure V] with θ hθ
-    have hstep_univ : M.thresholdStep θ S = Finset.univ := Finset.eq_univ_of_forall fun v =>
-      M.mem_thresholdStep.mpr <| (em (v ∈ S)).imp_right fun hv =>
-        (hθ v).2.le.trans (hone v hv).symm.le
-    cases hcard : Fintype.card V with
-    | zero =>
-      have := Fintype.card_eq_zero_iff.mp hcard
-      simp [Subsingleton.elim (M.thresholdFinal θ S) Finset.univ]
-    | succ k =>
-      rw [thresholdFinal, hcard, Function.iterate_succ_apply, hstep_univ,
-        Finset.eq_univ_of_forall fun v => M.subset_thresholdStep_iterate θ _ k (Finset.mem_univ v),
-        Finset.card_univ, hcard]
+    have huniv : M.thresholdFinal θ S = Finset.univ := Finset.eq_univ_of_forall fun v =>
+      by_contra fun hv => by
+        have hvS : v ∉ S := fun h => hv (M.subset_thresholdFinal θ S h)
+        linarith [hone v hvS, M.monotone v (M.subset_thresholdFinal θ S),
+          M.thresholdFn_lt_of_notMem_thresholdFinal hv, (hθ v).2]
+    simp [huniv]
   rw [influence, integral_congr_ae hae, integral_const, probReal_univ, one_smul]
 
 @[simp]
@@ -636,8 +629,7 @@ private theorem seqSurvival_append (v : V) (us₁ us₂ : List V) :
     intro X
     simp only [List.cons_append, seqSurvival, ih (insert u X), mul_assoc]
     congr 3
-    ext w
-    simp
+    exact Finset.ext fun _ => by simp
 
 /-- Order-independent survival probability `∏_{i=1}^k (1 - p_v(u_i, X_{i-1}))` that vertex `v`
 is *not* activated when all vertices in `X` attempt to activate it ([Kleinberg2007], Section 24.3,
@@ -872,11 +864,10 @@ private theorem card_sq_sub_sum_card_update_lt {tried : V → Finset V} {v u : V
       Fintype.card V * Fintype.card V - ∑ w : V, (tried w).card := by
   have hcard_lt : ∑ w : V, (tried w).card <
       ∑ w : V, (Function.update tried v (insert u (tried v)) w).card := by
-    rw [← Finset.add_sum_erase _ _ (Finset.mem_univ v),
-      ← Finset.add_sum_erase _ (fun w => (Function.update tried v _ w).card) (Finset.mem_univ v),
-      Function.update_self, Finset.card_insert_of_notMem hu]
-    exact Nat.add_lt_add_of_lt_of_le (Nat.lt_succ_self _) (Finset.sum_le_sum fun w hw => by
-      rw [Function.update_of_ne (Finset.ne_of_mem_erase hw)])
+    rw [Finset.sum_apply_update_of_mem (Finset.mem_univ v) (fun _ => Finset.card),
+      ← Finset.add_sum_erase _ (fun w => (tried w).card) (Finset.mem_univ v),
+      Finset.card_insert_of_notMem hu]
+    omega
   have hbound : ∑ w : V, (Function.update tried v (insert u (tried v)) w).card ≤
       Fintype.card V * Fintype.card V :=
     (Finset.sum_le_sum fun _ _ => Finset.card_le_univ _).trans (by simp)
@@ -912,10 +903,9 @@ one exists and returns `none` when none exists. -/
       ∃ e ∈ untriedEdges G active tried, nextEdge active tried = some e) ∧
     (untriedEdges G active tried = ∅ → nextEdge active tried = none)
 
-theorem validNextEdge_defaultNextEdge : ValidNextEdge G (defaultNextEdge G) := by
-  intro active tried
-  refine ⟨fun hne => ⟨hne.choose, hne.choose_spec, by simp [defaultNextEdge, hne]⟩, fun hemp => ?_⟩
-  simp [defaultNextEdge, hemp]
+theorem validNextEdge_defaultNextEdge : ValidNextEdge G (defaultNextEdge G) :=
+  fun _ _ => ⟨fun hne => ⟨hne.choose, hne.choose_spec, by simp [defaultNextEdge, hne]⟩,
+    fun hemp => by simp [defaultNextEdge, hemp]⟩
 
 /-- Probability that the Cascade Model starting from seed set `S` (with empty initial `tried`
 histories) under selector `nextEdge` terminates at active set `A`. -/
@@ -970,21 +960,16 @@ private theorem survivalProd_mul_cascadeProbFrom_eq
     (∏ w ∈ activeᶜ, C.survivalProb w (tried w)) *
         C.cascadeProbFrom nextEdge active tried A =
       F active tried := by
-  suffices ∀ n, Fintype.card V * Fintype.card V - ∑ w : V, (tried w).card = n →
-      (∏ w ∈ activeᶜ, C.survivalProb w (tried w)) *
-          C.cascadeProbFrom nextEdge active tried A =
-        F active tried from this _ rfl
-  intro n
-  induction n using Nat.strong_induction_on generalizing active tried with
-  | _ n ih =>
-    intro hn
+  induction tried using
+    (measure fun tried : V → Finset V =>
+      Fintype.card V * Fintype.card V - ∑ w, (tried w).card).wf.induction generalizing active with
+  | h tried ih =>
     by_cases hne : (untriedEdges G active tried).Nonempty
     · obtain ⟨⟨u, v⟩, huv_mem, hnext⟩ := (hvalid active tried).1 hne
       rcases mem_untriedEdges.mp huv_mem with ⟨hu_act, hv_inact, hadj, hu_untried⟩
       dsimp only at hu_act hv_inact hadj hu_untried
       set tried' := Function.update tried v (insert u (tried v)) with htried'_def
-      have hm_lt : Fintype.card V * Fintype.card V - ∑ w : V, (tried' w).card < n :=
-        hn ▸ card_sq_sub_sum_card_update_lt hu_untried
+      have hm_lt := card_sq_sub_sum_card_update_lt hu_untried
       have hinv_succ : ∀ w ∉ insert v active, tried' w ⊆ insert v active ∩ inNeighbors G w :=
         fun w hw => by
           rw [Finset.mem_insert, not_or] at hw
@@ -996,21 +981,20 @@ private theorem survivalProd_mul_cascadeProbFrom_eq
             Finset.insert_subset (Finset.mem_inter.mpr ⟨hu_act, mem_inNeighbors.mpr hadj⟩)
               (hinv w hw)
         · simpa only [tried', Function.update_of_ne hwv] using hinv w hw
-      have ih_succ := ih _ hm_lt (insert v active) tried' hinv_succ rfl
-      have ih_fail := ih _ hm_lt active tried' hinv_fail rfl
+      have ih_succ := ih tried' hm_lt (insert v active) hinv_succ
+      have ih_fail := ih tried' hm_lt active hinv_fail
       have hv_compl : v ∈ activeᶜ := Finset.mem_compl.mpr hv_inact
       have hcompl_erase : activeᶜ.erase v = (insert v active)ᶜ := Finset.ext fun _ => by simp
       have hprod_split : ∏ w ∈ activeᶜ, C.survivalProb w (tried w) =
           C.survivalProb v (tried v) * ∏ w ∈ (insert v active)ᶜ, C.survivalProb w (tried' w) := by
-        rw [← Finset.mul_prod_erase _ _ hv_compl, hcompl_erase]
-        exact congrArg _ (Finset.prod_congr rfl fun w hw => by
-          simp only [tried', Function.update_of_ne
-            (fun h : w = v => Finset.mem_compl.mp (h ▸ hw) (Finset.mem_insert_self v active))])
+        rw [← Finset.mul_prod_erase _ _ hv_compl, ← hcompl_erase]
+        simp only [tried', Finset.prod_apply_update_of_notMem (Finset.notMem_erase v activeᶜ)
+          C.survivalProb]
       have hprod_fail : (∏ w ∈ activeᶜ, C.survivalProb w (tried w)) *
           (1 - C.prob v u (tried v)) = ∏ w ∈ activeᶜ, C.survivalProb w (tried' w) := by
-        rw [hprod_split, mul_right_comm, ← C.survivalProb_insert v hu_untried, ← hcompl_erase,
-          ← Finset.mul_prod_erase activeᶜ (fun w => C.survivalProb w (tried' w)) hv_compl]
-        simp only [tried', Function.update_self]
+        rw [hprod_split, mul_right_comm, ← C.survivalProb_insert v hu_untried, ← hcompl_erase]
+        simp only [tried', Finset.prod_apply_update_of_mem hv_compl C.survivalProb,
+          Finset.prod_apply_update_of_notMem (Finset.notMem_erase v activeᶜ) C.survivalProb]
       rw [cascadeProbFrom, hstep active tried hinv u v hu_act hv_inact hadj hu_untried]
       simp only [hnext, huv_mem, ↓reduceDIte, ← htried'_def, ← ih_succ, ← ih_fail, ← hprod_fail,
         hprod_split]
@@ -1020,9 +1004,8 @@ private theorem survivalProd_mul_cascadeProbFrom_eq
         Finset.Subset.antisymm (hinv w hw) fun u hu => by
           rcases Finset.mem_inter.mp hu with ⟨hu_act, hadj⟩
           by_contra hu_not
-          have hmem : (u, w) ∈ untriedEdges G active tried :=
-            (mem_untriedEdges (e := (u, w))).mpr ⟨hu_act, hw, mem_inNeighbors.mp hadj, hu_not⟩
-          exact Finset.notMem_empty _ (hemp ▸ hmem)
+          exact Finset.notMem_empty _ (hemp ▸ (mem_untriedEdges (e := (u, w))).mpr
+            ⟨hu_act, hw, mem_inNeighbors.mp hadj, hu_not⟩)
       rw [cascadeProbFrom, (hvalid active tried).2 hemp, hbase active tried htr_eq]
       split_ifs <;> ring
 
@@ -1117,11 +1100,10 @@ theorem activeSetProb_eq_toGeneralThresholdModel
             · simpa only [tried', Function.update_of_ne hwv] using hsurv' w hw
       have hE_disj : Disjoint E1 E2 := Set.disjoint_left.mpr fun θ h1 h2 =>
         not_lt_of_ge h1.2 (by simpa only [tried', Function.update_self] using h2.1 v hv_inact)
-      have hmE2 : MeasurableSet E2 := measurableSet_survEvent M active tried' A
       have hmE1 : MeasurableSet E1 :=
         (measurableSet_survEvent M active tried A).inter
           (measurableSet_Iic.preimage (measurable_pi_apply v))
-      rw [hE_union, measureReal_union hE_disj hmE2]
+      rw [hE_union, measureReal_union hE_disj (measurableSet_survEvent M active tried' A)]
       congr 1
       let S_succ := survEvent M (insert v active) tried' A
       have hS_indep : ∀ θ z, S_succ.indicator (fun _ => (1 : ℝ)) (Function.update θ v z) =
@@ -1261,15 +1243,11 @@ theorem mem_seedLayer0 {V : Type*} {T : ℕ} {S : Finset V} {x : V × Fin (T + 1
 
 theorem seedLayer0_union {V : Type*} [DecidableEq V] (T : ℕ) (A B : Finset V) :
     seedLayer0 T (A ∪ B) = seedLayer0 T A ∪ seedLayer0 T B := by
-  ext x
-  simp only [Finset.mem_union, mem_seedLayer0]
-  tauto
+  simp only [seedLayer0, Finset.map_union]
 
 theorem seedLayer0_inter {V : Type*} [DecidableEq V] (T : ℕ) (A B : Finset V) :
     seedLayer0 T (A ∩ B) = seedLayer0 T A ∩ seedLayer0 T B := by
-  ext x
-  simp only [Finset.mem_inter, mem_seedLayer0]
-  tauto
+  simp only [seedLayer0, Finset.map_inter]
 
 namespace GeneralThresholdModel
 
@@ -1363,9 +1341,7 @@ theorem mem_thresholdFinal_toTimeLayered_iff {T : ℕ} {θ : V × Fin (T + 1) �
     simpa [B] using congrArg ((v, t) ∈ ·) hEq
   refine Finset.Subset.antisymm ?_ ?_
   · refine (M.toTimeLayered T).thresholdFinal_subset_of_lt
-      (fun x hx => by
-        rcases mem_seedLayer0.mp hx with ⟨hx0, hxS⟩
-        simp [B, hx0, hxS])
+      (fun x hx => by simp [B, mem_seedLayer0.mp hx])
       fun x hxnot => ?_
     rcases x with ⟨w, ⟨_ | k, hk⟩⟩
     · exact hθ0 w
@@ -1389,9 +1365,8 @@ theorem mem_thresholdFinal_toTimeLayered_iff {T : ℕ} {θ : V × Fin (T + 1) �
       have hsub : M.nonprogActive θ S ⟨k, Nat.lt_succ_of_le (Nat.le_of_succ_le hk')⟩ ⊆
           Finset.univ.filter fun u =>
             (u, (⟨k, Nat.lt_succ_of_le (Nat.le_of_succ_le hk')⟩ : Fin (T + 1))) ∈
-              (M.toTimeLayered T).thresholdFinal θ (seedLayer0 T S) := fun u hu => by
-        simp only [Finset.mem_filter, Finset.mem_univ, true_and]
-        exact ih u (Nat.lt_trans (Nat.lt_succ_self k) hk) hu
+              (M.toTimeLayered T).thresholdFinal θ (seedLayer0 T S) := fun u hu =>
+        Finset.mem_filter.mpr ⟨Finset.mem_univ _, ih u (Nat.lt_trans (Nat.lt_succ_self k) hk) hu⟩
       have hmem_step : (w, (⟨k + 1, hk⟩ : Fin (T + 1))) ∈
           (M.toTimeLayered T).thresholdStep θ
             ((M.toTimeLayered T).thresholdFinal θ (seedLayer0 T S)) :=

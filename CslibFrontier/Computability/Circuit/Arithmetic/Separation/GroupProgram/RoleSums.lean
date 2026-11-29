@@ -117,8 +117,7 @@ private theorem putUnits_spec (hκ : κ.Injective) (hub : 0 < ub) {v : α → Un
       putUnits ub (cs.map κ) (r ++ [true]) t = if unitCount ub r = cs.length then [t'] else []
   | [], r, _, _, t => ⟨t, by simp [unitCount], by simp [putUnits, unitCount]⟩
   | a₀ :: cs, r, hnd, hv, t => by
-    have h0 := hv 0 (by simp)
-    simp only [List.getElem_cons_zero] at h0
+    have h0 : v a₀ = unitsOf ub r 0 := hv 0 (by simp)
     set t₀ := tset (κ a₀) (ofBits (v a₀).bits) t
     have ht₀ : StoreBound ub t → StoreBound ub t₀ := fun h =>
       h.tset _ _ (UnitContent.length_bits_le _)
@@ -133,8 +132,8 @@ private theorem putUnits_spec (hκ : κ.Injective) (hub : 0 < ub) {v : α → Un
       refine ⟨t', fun h => ⟨fun hb => (h1 (by simpa [hc] using h)).1 (ht₀ hb), fun a => ?_⟩, ?_⟩
       · rw [(h1 (by simpa [hc] using h)).2, hget]
         by_cases ha : a = a₀ <;> simp [ha, (List.nodup_cons.1 hnd).1]
-      · rw [List.drop_append_of_le_length hr, h2, hc]
-        simp
+      · simpa only [List.drop_append_of_le_length hr, hc, List.length_cons,
+          Nat.add_right_cancel_iff] using h2
     · rw [List.drop_eq_nil_of_le (by simp; omega)]
       have hc : unitCount ub r = 1 := by simp [unitCount, Nat.div_eq_of_lt hr]
       refine ⟨t₀, fun h => ⟨ht₀, fun a => ?_⟩, ?_⟩
@@ -177,8 +176,8 @@ private theorem unitCount_eq_of_putUnits_ne_nil (hub : 0 < ub) :
     rw [putUnits, ite_eq_right_iff.2 (by simp)] at h
     rcases le_or_gt ub r.length with hr | hr
     · rw [List.drop_append_of_le_length hr] at h
-      rw [List.length_cons, ← unitCount_eq_of_putUnits_ne_nil hub ks _ _ h]
-      simp only [unitCount, List.length_drop, Nat.div_eq_sub_div hub hr]
+      simp only [List.length_cons, ← unitCount_eq_of_putUnits_ne_nil hub ks _ _ h, unitCount,
+        List.length_drop, Nat.div_eq_sub_div hub hr]
     · rw [List.drop_eq_nil_of_le (by simp; omega)] at h
       cases ks <;> simp_all [putUnits, unitCount, Nat.div_eq_of_lt hr]
 
@@ -254,8 +253,7 @@ private theorem weightedSum_run_roleTable (L : Cut.Law F) (p : L.Role)
     rw [Transducer.weightedSum_run_succ _ rfl, ← (Fin.consEquiv fun _ => RoleChoice L p).sum_comp,
       Fintype.sum_prod_type]
     refine sum_congr rfl fun z _ => ?_
-    simp only [Transducer.Choice.apply]
-    rw [weightedSum_run_roleTable L p htab B, mul_sum]
+    rw [Transducer.Choice.apply, weightedSum_run_roleTable L p htab B, mul_sum]
     refine sum_congr rfl fun f _ => ?_
     simp only [val_termOf (htab _ _ _), Fin.consEquiv_apply,
       Fin.prod_univ_succ, Fin.cons_zero, Fin.cons_succ, sideString, List.ofFn_succ,
@@ -272,9 +270,7 @@ theorem exists_of_mem_run_roleTable (L : Cut.Law F) (p : L.Role) :
       q ∈ Transducer.run θ (roleTable θ L p) B s → ∃ ι : Fin B → L.Index, ∀ i,
         (q.2.outputs i).length = ∑ k, (L.labelLength + L.length (ι k) ((channelList L p).get i)) +
           (s.outputs i).length
-  | 0, s, q, h => by
-    rw [Transducer.run_zero, List.mem_singleton] at h
-    exact ⟨Fin.elim0, fun i => by simp [h]⟩
+  | 0, s, q, h => ⟨Fin.elim0, fun _ => by simp_all [Transducer.run_zero]⟩
   | B + 1, s, q, h => by
     rw [Transducer.run_succ] at h
     obtain ⟨a, ha, r, hr, rfl⟩ := List.mem_weightedBind_iff.1 h
@@ -297,18 +293,18 @@ theorem simulates_role (hkey : key.Injective) (hub : 0 < ub) {r : M.Role}
     Simulates θ mu cb kinds T key [roleInstruction P n o key tg r]
       (roleWriteStep (ub := ub) P n o grp g r) := by
   intro t σ Ψ Ψ' hst hΨ
-  have hct (u) : (tget (key ⟨M.roleParty r, u⟩) t).path = (σ ⟨M.roleParty r, u⟩).bits := by
-    rw [hst.2, path_ofBits]
+  have hct (u) : (tget (key ⟨M.roleParty r, u⟩) t).path = (σ ⟨M.roleParty r, u⟩).bits :=
+    hst.2 _ ▸ path_ofBits _
   rw [scriptSem_cons, List.weightedSum_weightedBind]
   simp only [scriptSem_nil, List.weightedSum_singleton_one, roleInstruction, instructionSem, hkind,
     roleSem]
   have hcond : (∀ es ∈ (slotList (M.law r.1) r.2).map fun e =>
-      ((P.ids n o ⟨r.1, e.1⟩).map fun u => key ⟨M.roleParty r, u⟩).reverse,
+      ((P.ids n o ⟨r.1, e.val⟩).map fun u => key ⟨M.roleParty r, u⟩).reverse,
       ∀ k ∈ es, (tget k t).path ≠ []) ↔
-      ∀ e : (M.law r.1).SlotAt r.2, ∀ u ∈ P.ids n o ⟨r.1, e.1⟩, σ ⟨M.roleParty r, u⟩ ≠ none := by
+      ∀ e : (M.law r.1).SlotAt r.2, ∀ u ∈ P.ids n o ⟨r.1, e.val⟩, σ ⟨M.roleParty r, u⟩ ≠ none := by
     simp [slotList, hct, bits_eq_nil hub]
   simp only [roleWriteStep]
-  by_cases hp : ∀ e : (M.law r.1).SlotAt r.2, ∀ u ∈ P.ids n o ⟨r.1, e.1⟩,
+  by_cases hp : ∀ e : (M.law r.1).SlotAt r.2, ∀ u ∈ P.ids n o ⟨r.1, e.val⟩,
     σ ⟨M.roleParty r, u⟩ ≠ none
   swap
   · rw [ite_eq_right (hcond.not.2 hp)]
@@ -319,17 +315,17 @@ theorem simulates_role (hkey : key.Injective) (hub : 0 < ub) {r : M.Role}
     fun ig j => ⟨ig.1 j, ig.2 j⟩, fun _ => rfl, fun _ => rfl⟩ _ _ fun f => ?_
   have hins (e : (M.law r.1).SlotAt r.2) (j : ℕ) :
       ((((slotList (M.law r.1) r.2).map fun e =>
-        ((P.ids n o ⟨r.1, e.1⟩).map fun u => key ⟨M.roleParty r, u⟩).reverse).map
+        ((P.ids n o ⟨r.1, e.val⟩).map fun u => key ⟨M.roleParty r, u⟩).reverse).map
           fun es => es.reverse.flatMap fun k => (tget k t).path).getD (slotIndex _ _ e) []).getD
-            j false = (slotBits (P.count n o r.1) (P.ids n o ⟨r.1, e.1⟩)
+            j false = (slotBits (P.count n o r.1) (P.ids n o ⟨r.1, e.val⟩)
               fun u => σ ⟨M.roleParty r, u⟩).getD j false := by
     conv_lhs => arg 1; rw [List.getD_eq_getElem _ _ (by simp),
       List.getElem_map, List.getElem_map]
     simp only [slotIndex, List.getElem_idxOf, List.reverse_reverse, List.flatMap_map, hct,
       slotBits, List.getD_append_replicate]
   set W := (channelList (M.law r.1) r.2).map fun ν =>
-    ((indicesBelow (o ⟨r.1, ν.1⟩).succ).map fun k =>
-      (⟨M.roleParty r, .new ⟨r.1, ν.1⟩ k⟩ : Cell M U0 U1), roleString f ν) with hWdef
+    ((indicesBelow (o ⟨r.1, ν.val⟩).succ).map fun k =>
+      (⟨M.roleParty r, .new ⟨r.1, ν.val⟩ k⟩ : Cell M U0 U1), roleString f ν) with hWdef
   have hnd : (W.flatMap Prod.fst).Nodup := by
     rw [hWdef, List.flatMap_map]
     exact List.nodup_flatMap_map (nodup_toList _) (fun _ => nodup_indicesBelow _)
@@ -341,14 +337,14 @@ theorem simulates_role (hkey : key.Injective) (hub : 0 < ub) {r : M.Role}
       obtain ⟨ν, -, rfl⟩ := List.mem_map.1 hw
       simp [roleContents_new]) t
   have hW : putStrings ub ((channelList (M.law r.1) r.2).map fun ν =>
-      (indicesBelow (o ⟨r.1, ν.1⟩).succ).map fun k => key ⟨M.roleParty r, .new ⟨r.1, ν.1⟩ k⟩)
+      (indicesBelow (o ⟨r.1, ν.val⟩).succ).map fun k => key ⟨M.roleParty r, .new ⟨r.1, ν.val⟩ k⟩)
       (List.ofFn fun j => (roleString f ((channelList (M.law r.1) r.2).get j)) ++ [true]) t =
       putStrings ub (W.map fun w => w.1.map key) (W.map fun w => w.2 ++ [true]) t := by
     simp [W, ← List.ofFn_getElem_eq_map]
   simp only [Equiv.coe_fn_mk, hins, eq_true hp, true_and, List.weightedSum_map_one, List.append_nil,
     List.reverse_reverse, hW, h2]
   have hc : (∀ w ∈ W, unitCount ub w.2 = w.1.length) ↔
-      ∀ ν : (M.law r.1).ChannelAt r.2, unitCount ub (roleString f ν) = o ⟨r.1, ν.1⟩ + 1 := by
+      ∀ ν : (M.law r.1).ChannelAt r.2, unitCount ub (roleString f ν) = o ⟨r.1, ν.val⟩ + 1 := by
     simp only [W, List.forall_mem_map, List.length_map, length_indicesBelow, Fin.val_succ,
       channelList, Finset.mem_toList, Finset.mem_univ, forall_const]
   have hcells (c : Cell M U0 U1) : c ∈ W.flatMap Prod.fst ↔ c ∈ roleCells n o grp g r := by

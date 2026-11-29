@@ -12,15 +12,22 @@ public import CslibFrontier.Crypto.Protocols.UC.Adaptive
 /-!
 # Static emulation from adaptive emulation (`AdaptiveToStatic`)
 
-Derives static UC emulation from adaptive UC emulation by clamping adversaries
+Derives `.static`-mode emulation inside the snapshot router (`AdaptiveEmulatesWithin .static`,
+`AdaptiveEmulates .static`) from `.adaptive`-mode emulation by clamping adversaries
 (`AdaptiveAdversary.clampStatic`) and inspecting post-execution corruption sets via `.status`
 (`AdaptiveEmulatesWithin.static_of_adaptive`, `AdaptiveEmulates.static_of_adaptive`).
 
 These reductions are a sanity bridge checking consistency between the `.adaptive` and `.static`
-modes in the snapshot corruption model (`UC.Adaptive`), rather than a theorem stated in
+modes inside the snapshot corruption router (`UC.Adaptive`), rather than a theorem stated in
 [Canetti2020]: checking whether the simulator corrupted any party outside `A.initial κ` costs one
 environment query, shifting the environment-budget argument in `AdaptiveEmulatesWithin` from `pZ`
-to `pZ + 1`.
+to `pZ + 1`. Note that `.static` inside the snapshot router is distinct from ordinary static UC
+execution (`UC.Emulates` / `UC.exec`): in snapshot `.static` mode, queries `.corrupt i` for
+already-corrupted parties `i ∈ A.initial κ` still return corruption reports (and environments may
+query `.status`), whereas `Adaptive.lean`'s static specialization (`adaptiveExec_static_ofStatic`)
+relates only an explicitly lifted, report-free static adversary (`AdaptiveAdversary.ofStatic`) and
+a status-free static environment (`Environment.toAdaptive`) and does not translate an arbitrary
+snapshot simulator into an ordinary static one.
 -/
 
 public section
@@ -262,14 +269,13 @@ private theorem eval_adaptiveExec_status_post (mode : CorruptionMode)
         (fun x => f x.1 x.2.2.corrupted) <$>
           (adaptiveExecMachine mode P A κ).runFrom (Z κ z) s := by
     rcases s with ⟨sA, rs⟩
-    erw [Machine.runFrom_bind, map_eq_pure_bind, map_eq_pure_bind, bind_assoc]
+    erw [Machine.runFrom_bind, map_bind, map_eq_pure_bind]
     refine bind_congr fun ⟨b, sA', rs'⟩ => ?_
     erw [Machine.runFrom_bind, queryStatus, Machine.runFrom_query,
-      adaptiveExecMachine_handle_inl_status]
-    simp only [Machine.runFrom_pure]; rfl
+      adaptiveExecMachine_handle_inl_status, pure_bind, Machine.runFrom_pure]
+    rfl
   erw [closeEval_bind, closeEval_bind, PMF.map_bind]
-  refine congrArg (PMF.bind _) (funext fun s => ?_)
-  erw [hrun s, closeEval_map]; rfl
+  exact congrArg _ (funext fun s => (congrArg closeEval (hrun s)).trans (closeEval_map _ _))
 
 private theorem queriesSatisfy_liftAdaptiveNet {C₀ : Finset (Fin n)} {α : Type}
     {netProg : ProbOracleComp (netSpec (AdaptiveNetQ n In NetQ) (AdaptiveNetR Out NetR View)) α}
@@ -549,11 +555,10 @@ private theorem apply_true_status_post_eq_noNewCorrupt
   rw [eval_adaptiveExec_status_post, eval_adaptiveExec_eq_execState_map,
     PMF.map_apply, PMF.map_apply]
   refine tsum_congr fun x => ?_
-  by_cases hsup : execState .adaptive P A (Z κ z) κ x = 0
-  · simp [hsup]
-  · have hC := corrupted_eq_of_mem_support_execState_noNewCorrupt P A hno (Z κ z) κ
-      ((PMF.mem_support_iff _ _).mpr hsup)
-    by_cases hb : x.1 = target <;> simp [hC, C₀, hb, Ne.symm]
+  rcases eq_or_ne (execState .adaptive P A (Z κ z) κ x) 0 with h0 | hne
+  · simp [h0]
+  · cases target <;> cases x.1 <;>
+      simp [corrupted_eq_of_mem_support_execState_noNewCorrupt P A hno (Z κ z) κ hne, C₀]
 
 private theorem eval_Z_status_eq_pure
     (P : AdaptiveProtocol n In Out NetQ NetR View)
@@ -564,21 +569,19 @@ private theorem eval_Z_status_eq_pure
       pure (decide (C = C₀))
     (adaptiveExec .adaptive P A Z_status κ z).eval = PMF.pure (decide (A.initial κ = C₀)) := by
   intro Z_status
-  change closeEval (ProbOracleComp.sample (adaptiveExecMachine .adaptive P A κ).init >>=
-    fun s => Prod.fst <$> (adaptiveExecMachine .adaptive P A κ).runFrom (Z_status κ z) s) =
-    PMF.pure (decide (A.initial κ = C₀))
-  erw [sample_adaptiveExecMachine_init]
   have hstep (sA : (A.machine κ).State) (rs : AdaptiveRouterState (P.machine κ).State View n) :
       Prod.fst <$> (adaptiveExecMachine .adaptive P A κ).runFrom (Z_status κ z) (sA, rs) =
         pure (decide (rs.corrupted = C₀)) := by
     erw [Machine.runFrom_bind, queryStatus, Machine.runFrom_query,
-      adaptiveExecMachine_handle_inl_status]
-    simp only [Machine.runFrom_pure]; rfl
+      adaptiveExecMachine_handle_inl_status, pure_bind, Machine.runFrom_pure]
+    rfl
+  change closeEval (_ >>= _) = _
+  erw [sample_adaptiveExecMachine_init]
   rw [closeEval_bind]
-  refine (congrArg (PMF.bind _) (funext fun s₀ => ?_)).trans (PMF.bind_const _ _)
+  refine (congrArg (PMF.bind _) (funext fun _ => ?_)).trans (PMF.bind_const _ _)
   rw [closeEval_bind]
-  exact (congrArg (PMF.bind _) (funext fun sA => by erw [hstep, closeEval_pure])).trans
-    (PMF.bind_const _ _)
+  exact (congrArg (PMF.bind _) (funext fun _ =>
+    (congrArg closeEval (hstep _ _)).trans (closeEval_pure _))).trans (PMF.bind_const _ _)
 
 private theorem static_advantage_le_of_adaptive_clampStatic
     (P : AdaptiveProtocol n In Out NetQ₁ NetR₁ View₁)
@@ -616,8 +619,7 @@ private theorem static_advantage_le_of_adaptive_clampStatic
       linarith [(abs_sub_le_iff.mp hadv_real).1,
         ENNReal.toReal_mono (PMF.apply_ne_top _ _) hQS]
     have hsum (p : PMF Bool) : (p true).toReal + (p false).toReal = 1 := by
-      simpa [Game.succProbability, Game.failProbability] using
-        congrArg NNReal.toReal (Game.succProbability_add_failProbability p)
+      simpa only [Fintype.sum_bool] using Probability.PMF.sum_toReal p
     rw [← NNReal.coe_le_coe, Game.coe_advantage, Game.coe_succProbability,
       Game.coe_succProbability, abs_sub_le_iff]
     exact ⟨hbound true, by
@@ -634,9 +636,12 @@ private theorem static_advantage_le_of_adaptive_clampStatic
     exact (Game.advantage_le_one _ _).trans
       (by simpa [AdaptiveAdversary.clampStatic, hinit, Game.succProbability] using hadv_st)
 
-/-- Adaptive emulation implies static emulation (sanity bridge, not a theorem of `[Canetti2020]`).
-Checking whether the simulator corrupted any party outside `A.initial κ` via `.status` costs one
-environment query, shifting the error's environment-budget argument from `pZ` to `pZ + 1`. -/
+/-- Adaptive emulation implies `.static`-mode emulation inside the snapshot router (sanity bridge,
+not a theorem of `[Canetti2020]`; distinct from ordinary static `UC.Emulates`, since snapshot
+`.static` mode still answers `.corrupt i` for already-corrupted `i ∈ A.initial κ` with corruption
+reports). Checking whether the simulator corrupted any party outside `A.initial κ` via `.status`
+costs one environment query, shifting the error's environment-budget argument from `pZ` to
+`pZ + 1`. -/
 theorem AdaptiveEmulatesWithin.static_of_adaptive
     {P : AdaptiveProtocol n In Out NetQ₁ NetR₁ View₁}
     {Q : AdaptiveProtocol n In Out NetQ₂ NetR₂ View₂}
@@ -648,8 +653,10 @@ theorem AdaptiveEmulatesWithin.static_of_adaptive
   refine ⟨S.clampStatic, pS, hS.clampStatic, hpS, fun Z pZ hZ κ z =>
     static_advantage_le_of_adaptive_clampStatic P Q A S (hadv · (pZ + 1) ·) Z hZ κ z⟩
 
-/-- Asymptotic adaptive emulation implies asymptotic static emulation (sanity bridge, not a theorem
-of `[Canetti2020]`). -/
+/-- Asymptotic adaptive emulation implies asymptotic `.static`-mode emulation inside the snapshot
+router (sanity bridge, not a theorem of `[Canetti2020]`; distinct from ordinary static
+`UC.Emulates`, since snapshot `.static` mode still returns corruption reports for already-corrupted
+parties and does not translate arbitrary snapshot simulators to ordinary static ones). -/
 theorem AdaptiveEmulates.static_of_adaptive
     {P : AdaptiveProtocol n In Out NetQ₁ NetR₁ View₁}
     {Q : AdaptiveProtocol n In Out NetQ₂ NetR₂ View₂}

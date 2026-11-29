@@ -33,12 +33,15 @@ is coupled to `g85Game` via `OracleComp.IdenticalUntilBad` (`crtDecouple_identic
 `qTok * (Adv^hide + Pr[binding]) + g85IvCollisionProb` through `badH5HidingReduction` and
 `badH5BindingReduction`. Asymptotic PPT certificates, lazy `H5` simulation, and end-to-end
 composition from `G1–G8` remain open under `#7068`.
+The `correctionOnlyBatchGame` test in `AnonymousTokenCRTDecoupling.lean` shows that the
+`G9` correction-only replacement can change advantage when the commitment opening is known.
 
 ## Main definitions
 
 * `CRTProofToken`, `G85Setup`, `samplePi`.
 * `badH5Key`, `isBadH5Query`, `g8Game`, `g8Handler`, `g85Handler`, `g85HandlerP`, `g85FullRun`,
   `g85Game`, `g85IvCollisionProb`.
+* `sampleDecoupledCRTBatch`, `g85SimulatorGame`.
 * `BadH5HidingState`, `badH5HidingReduction`, `badH5BindingReduction`.
 
 ## Main results
@@ -47,6 +50,9 @@ composition from `G1–G8` remain open under `#7068`.
   `g85Handler`.
 * `crtDecouple_advantage_le`: concrete finite query-bounded `G8 → G8.5` decoupling bound via
   hiding, binding, and `g85IvCollisionProb`.
+
+* `g85Game_eq_simulator`: erasing both flags leaves an opening-free sampler for the CRT fields
+  given the commitments and IV samplers, with an unprogrammed `H5`.
 
 ## References
 
@@ -444,8 +450,7 @@ theorem crtDecouple_advantage_le [DecidableEq C] [Fintype IV]
         (Fin qTok → IV) → (H5Query IV nMult lam → Fin nMask → ZMod 2) →
         (Fin qTok → Fin nMult → Fin nMask → ZMod 2) → PMF α) (g : α → β),
       (fullSetup f).map g =
-        fullSetup fun ck r d iv h5 cmult => (f ck r d iv h5 cmult).map g := by
-    intro α β f g
+        fullSetup fun ck r d iv h5 cmult => (f ck r d iv h5 cmult).map g := fun _ _ => by
     simp only [fullSetup, outerSetup, PMF.map_bind]
   have hvec (v : Fin lam → ZMod 2) : v + v = 0 :=
     funext fun k => CharTwo.add_self_eq_zero (v k)
@@ -522,11 +527,8 @@ theorem crtDecouple_advantage_le [DecidableEq C] [Fintype IV]
     · simp only [B, hInj, ↓reduceIte]
       have hphiInj :
           Function.Injective (fun p : Fin qTok × Fin nMult =>
-            badH5Key setup ck iv d r p.1 p.2) := by
-        intro p₁ p₂ hp
-        have hiv : iv p₁.1 = iv p₂.1 := congrArg H5Query.iv hp
-        have hgate : p₁.2 = p₂.2 := congrArg H5Query.gate hp
-        exact Prod.ext (hInj hiv) hgate
+            badH5Key setup ck iv d r p.1 p.2) := fun _ _ hp =>
+        Prod.ext (hInj (congrArg H5Query.iv hp)) (congrArg H5Query.gate hp)
       let φ : Fin qTok × Fin nMult → H5Query IV nMult lam :=
         fun p => badH5Key setup ck iv d r p.1 p.2
       classical
@@ -629,9 +631,8 @@ theorem crtDecouple_advantage_le [DecidableEq C] [Fintype IV]
             (ProbOracleComp.runWith (g85Handler setup ck iv d r h5)
               (setup.adv ck tok) false).toOuterMeasure {x | x.2 = true} =
               (secondRun.map Prod.snd) true := by
-          rw [PMF.toOuterMeasure_apply, PMF.map_apply]
-          refine tsum_congr fun x => ?_
-          cases hx : x.2 <;> simp [hx, secondRun]
+          rw [← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply]
+          rfl
         rw [hbadSet] at h1 h2
         exact ⟨by simpa [firstRun, secondRun, PMF.map, Function.comp_def] using h1,
           by simpa [firstRun, secondRun, PMF.map, Function.comp_def] using h2⟩
@@ -682,8 +683,7 @@ theorem crtDecouple_advantage_le [DecidableEq C] [Fintype IV]
         g85Game setup true =
           (fullSetup fun ck r d iv h5 cmult => (badRun ck h5 r d iv cmult).map Prod.fst) true := by
       rw [g85Game, hg85_reorder, hfullMap]
-      refine congrArg (fun p : PMF Bool => p true) (hfullCongr _ _ fun ck r d iv h5 cmult => ?_)
-      rw [PMF.map_comp]; rfl
+      exact congrArg (· true) (hfullCongr _ _ fun _ _ _ _ _ _ => PMF.map_comp _ _ _)
     have hsum_bad :
         badFullProb + ivFullProb =
           (fullSetup fun ck r d iv h5 cmult => (badRun ck h5 r d iv cmult).map Prod.snd) true +
@@ -691,14 +691,12 @@ theorem crtDecouple_advantage_le [DecidableEq C] [Fintype IV]
       simp only [badFullProb, ivFullProb, hg85_reorder]
       congr 1
       · rw [hfullMap]
-        refine congrArg (fun p : PMF Bool => p true) (hfullCongr _ _ fun _ _ _ _ _ _ => ?_)
-        rw [PMF.map_comp]; rfl
+        exact congrArg (· true) (hfullCongr _ _ fun _ _ _ _ _ _ => PMF.map_comp _ _ _)
       · simp only [fullSetup, outerSetup, PMF.map_bind]
-        refine congrArg (fun p : PMF Bool => p true) ?_
-        refine Probability.PMF.bind_congr_on_support _ _ _ fun ck _ =>
-          Probability.PMF.bind_congr_on_support _ _ _ fun r _ =>
-            Probability.PMF.bind_congr_on_support _ _ _ fun d _ =>
-              Probability.PMF.bind_congr_on_support _ _ _ fun iv _ => ?_
+        refine congrArg (· true) (Probability.PMF.bind_congr_on_support _ _ _ fun _ _ =>
+          Probability.PMF.bind_congr_on_support _ _ _ fun _ _ =>
+            Probability.PMF.bind_congr_on_support _ _ _ fun _ _ =>
+              Probability.PMF.bind_congr_on_support _ _ _ fun _ _ => ?_)
         simp [PMF.map, Function.comp_def, PMF.bind_const]
     rw [hg8_eq, hg85_fst, hsum_bad]
     simp only [fullSetup, outerSetup, PMF.bind_apply]
@@ -804,11 +802,10 @@ theorem crtDecouple_advantage_le [DecidableEq C] [Fintype IV]
           (fullSetup fun ck r d iv h5 cmult =>
             (logRun ck h5 r d iv cmult).bind fun res =>
               PMF.pure (res.2.any (isBadH5Query setup ck iv d r))) true := by
-      simp only [badFullProb, hg85_reorder]
-      rw [hfullMap]
-      refine congrArg (fun p : PMF Bool => p true) (hfullCongr _ _ fun ck r d iv h5 cmult => ?_)
-      rw [← hlog_to_bad ck h5 r d iv cmult]
-      simp only [PMF.map, Function.comp_def, PMF.bind_bind, PMF.pure_bind]
+      simp only [badFullProb, hg85_reorder, hfullMap]
+      refine congrArg (· true) (hfullCongr _ _ fun ck r d iv h5 cmult => ?_)
+      simp only [← hlog_to_bad ck h5 r d iv cmult, PMF.map, Function.comp_def, PMF.bind_bind,
+        PMF.pure_bind]
     rw [hbad_eq]
     have hpoint_hit (ck : CommitKey) (r d : Fin qTok → Fin lam → ZMod 2)
         (iv : Fin qTok → IV) (qs : List (H5Query IV nMult lam)) :
@@ -901,5 +898,62 @@ theorem crtDecouple_advantage_le [DecidableEq C] [Fintype IV]
   rw [ENNReal.toReal_add (PMF.apply_ne_top _ _) (PMF.apply_ne_top _ _)] at hadv_le
   exact hadv_le.trans (add_le_add hbad_real (le_refl _))
 
+
+/-! ### Opening-free batch simulation -/
+
+/-- Sample the masked correction and CRT gate table independently of openings, given the
+public commitments and IV samplers. -/
+@[expose] noncomputable def sampleDecoupledCRTBatch
+    (com : Fin qTok → C) (ivGen : Fin qTok → ProbComp IV) :
+    ProbComp (Fin qTok → CRTProofToken C IV nMult lam nMask) := do
+  let d ← ProbComp.uniform (Fin qTok → Fin lam → ZMod 2)
+  let iv ← samplePi qTok ivGen
+  let cmult ← ProbComp.uniform (Fin qTok → Fin nMult → Fin nMask → ZMod 2)
+  return fun j => ⟨com j, iv j, d j, cmult j⟩
+
+/-- Run the batch CRT simulator. Openings are used to generate the commitments, not supplied to
+`sampleDecoupledCRTBatch` or the unprogrammed `H5` handler. -/
+@[expose] noncomputable def g85SimulatorGame [Fintype IV]
+    (setup : G85Setup CommitKey C Nullifier Context IV nMult lam nMask qTok) : Game :=
+  ProbComp.eval do
+    let ck ← setup.Com.keyGen
+    let h5 ← ProbComp.uniform (H5Query IV nMult lam → Fin nMask → ZMod 2)
+    let r ← samplePi qTok (fun _ => setup.Com.openSample)
+    let tokens ← sampleDecoupledCRTBatch (fun j => setup.Com.eval ck (setup.msgs ck j) (r j))
+      (setup.ivGen ck)
+    (setup.adv ck tokens).run (fun q => pure (h5 q))
+
+private theorem g85_run_forget_bad
+    (setup : G85Setup CommitKey C Nullifier Context IV nMult lam nMask qTok)
+    (A : ProbOracleComp (H5Spec IV nMult lam nMask) Bool)
+    (ck : CommitKey) (iv : Fin qTok → IV) (d r : Fin qTok → Fin lam → ZMod 2)
+    (h5 : H5Query IV nMult lam → Fin nMask → ZMod 2) :
+    (ProbComp.eval ((A.runState (g85HandlerP setup ck iv d r h5)).run false)).map Prod.fst =
+      ProbComp.eval (A.run (fun q => pure (h5 q))) := by
+  simp only [ProbOracleComp.eval_runState, g85HandlerP, ProbComp.eval_pure]
+  have erase := ProbOracleComp.runWith_map_state
+    (fun q bad => PMF.pure (h5 q, bad || isBadH5Query setup ck iv d r q))
+    (fun q (s : Unit) => (PMF.pure (h5 q)).map (·, s))
+    (fun _ => ()) (fun _ _ => by rw [PMF.pure_map, PMF.pure_map]) A false
+  have h := congrArg (PMF.map Prod.fst) erase
+  rw [ProbOracleComp.runWith_readOnly] at h
+  have hmap (g : Game) : g.map (fun b => b) = g := PMF.map_id g
+  simpa only [OracleComp.evalWith_eq_interpret, ProbOracleComp.eval_run, ProbComp.eval_pure,
+    PMF.map_comp, Function.comp_def, hmap] using h
+
+/-- Erasing the ghost events in `g85FullRun` gives exactly the opening-free CRT simulator on
+public commitments, including adaptive `H5` queries made after the batch is delivered. -/
+theorem g85Game_eq_simulator [Fintype IV]
+    (setup : G85Setup CommitKey C Nullifier Context IV nMult lam nMask qTok) :
+    g85Game setup = g85SimulatorGame setup := by
+  simp only [g85Game, g85FullRun, g85SimulatorGame, sampleDecoupledCRTBatch, ProbComp.eval_bind,
+    ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, PMF.map_bind, PMF.pure_map]
+  refine congrArg (PMF.bind _) (funext fun ck => ?_)
+  refine congrArg (PMF.bind _) (funext fun h5 => ?_)
+  refine congrArg (PMF.bind _) (funext fun r => ?_)
+  refine congrArg (PMF.bind _) (funext fun d => ?_)
+  refine congrArg (PMF.bind _) (funext fun iv => ?_)
+  refine congrArg (PMF.bind _) (funext fun _ => ?_)
+  exact g85_run_forget_bad setup _ ck iv d r h5
 
 end Cslib.Crypto.AnonymousToken.CRTDecoupling

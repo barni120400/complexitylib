@@ -205,9 +205,6 @@ private theorem count_le_of_packSem_ne_nil [Finite Γ] (hub : 0 < ub) {p : Fin (
   obtain ⟨t₁, ht₁, rfl⟩ := List.mem_map.1 hy
   obtain ⟨C, -, hC⟩ := exists_ne_zero_of_sum_ne_zero ht
   obtain ⟨hcC, hC⟩ := ite_ne_right_iff.1 hC
-  have hputC : putStrings ub (baseBody ρ n key dkey p).readKeys
-      (List.ofFn fun b => segmentString cb (fun s => C s b) ++ [true]) t₁ ≠ [] := fun h0 =>
-    hC (by rw [h0]; rfl)
   have cR := unitCount_eq_of_putStrings_ne_nil hub (List.ofFn fun b =>
     ((indicesBelow (n p b)).map fun k => key ⟨Fin.castAdd A' p, .init p b k⟩,
       segmentString cb fun s => R s b)) t (by
@@ -215,13 +212,13 @@ private theorem count_le_of_packSem_ne_nil [Finite Γ] (hub : 0 < ub) {p : Fin (
   have cC := unitCount_eq_of_putStrings_ne_nil hub (List.ofFn fun b =>
     ((indicesBelow (n b p)).map fun k => if b = p then dkey (p, k) else
       key ⟨Fin.castAdd A' p, .init b p k⟩, segmentString cb fun s => C s b)) t₁ (by
-        simpa [baseBody, List.map_ofFn, Function.comp_def] using hputC)
+        simpa [baseBody, List.map_ofFn, Function.comp_def] using
+          List.length_pos_iff.1 (Nat.pos_of_ne_zero hC))
   simp only [List.forall_mem_ofFn_iff, List.length_map, length_indicesBelow] at cR cC
   have e1 := sum_unitCount_le (ub := ub) (cb := cb) (X := R) (by simp only [hcR]; exact hw false)
   have e2 := sum_unitCount_le (ub := ub) (cb := cb) (X := C) (by simp only [hcC]; exact hw true)
   simp only [cR, cC, Fintype.card_option] at e1 e2
-  rw [sum_add_distrib]
-  omega
+  rw [sum_add_distrib]; omega
 
 variable (P q x ρ n o grp g key dkey tg) in
 /-- **An accepting run bounds the units of the base parties.** If the script of a group has an
@@ -237,7 +234,7 @@ theorem count_le_of_accept (hub : 0 < ub) (hx : ∀ κ, (x κ).length ≤ T)
   induction p using Fin.addCases with
   | left κ =>
     rw [Fin.addCases_left, instructionSem, dite_eq_left_of_eq_true (eq_true ⟨(Fintype.equivFin Q
-      _).2, (Fintype.equivFin Q _).2⟩)] at ht'
+      _).isLt, (Fintype.equivFin Q _).isLt⟩)] at ht'
     obtain ⟨a, ha, r, hr, -⟩ :=
       List.mem_weightedBind_iff.1 (List.exists_mem_of_ne_nil _ ht').choose_spec
     obtain ⟨u, hu, hout⟩ := exists_of_mem_simSem mu cb ha
@@ -260,7 +257,8 @@ theorem outcome_eq_of_accept (hub : 0 < ub) (hkind : ∀ r, kinds[tg r]? = some 
     (h : scriptSem θ mu cb kinds T ub (groupScript (fun z => (Fintype.equivFin Q z : ℕ)) cb P q x ρ
       n o grp g key dkey tg b) t ≠ []) {r : M.Role} (hr : grp (M.roleParty r) = g) :
     ∃ ι : Fin (P.count n o r.1 * ub) → (M.law r.1).Index, ∀ ν : (M.law r.1).ChannelAt r.2,
-      (o ⟨r.1, ν.1⟩ : ℕ) = (∑ k, ((M.law r.1).labelLength + (M.law r.1).length (ι k) ν)) / ub := by
+      (o ⟨r.1, ν.val⟩ : ℕ) =
+        (∑ k, ((M.law r.1).labelLength + (M.law r.1).length (ι k) ν)) / ub := by
   obtain ⟨t', ht'⟩ := exists_of_scriptSem_ne_nil mu cb kinds h _ (List.mem_append_left _
     (List.mem_append_right _ (List.mem_map.2 ⟨r, mem_groupRoles.2 hr, rfl⟩)))
   simp only [roleInstruction, instructionSem, hkind, roleSem] at ht'
@@ -269,16 +267,15 @@ theorem outcome_eq_of_accept (hub : 0 < ub) (hkind : ∀ r, kinds[tg r]? = some 
     List.mem_weightedBind_iff.1 (List.exists_mem_of_ne_nil _ ht').choose_spec
   obtain ⟨ι, hι⟩ := exists_of_mem_run_roleTable _ _ ha
   have hc := unitCount_eq_of_putStrings_ne_nil hub (List.ofFn fun i =>
-    ((indicesBelow (o ⟨r.1, ((channelList (M.law r.1) r.2).get i).1⟩).succ).map fun k =>
-      key ⟨M.roleParty r, .new ⟨r.1, ((channelList (M.law r.1) r.2).get i).1⟩ k⟩,
+    ((indicesBelow (o ⟨r.1, ((channelList (M.law r.1) r.2).get i).val⟩).succ).map fun k =>
+      key ⟨M.roleParty r, .new ⟨r.1, ((channelList (M.law r.1) r.2).get i).val⟩ k⟩,
       (a.2.outputs i).reverse)) t' (by
         simpa [List.map_ofFn, Function.comp_def, ← List.ofFn_getElem_eq_map] using
           List.ne_nil_of_mem (List.mem_map.1 hz).choose_spec.1)
   refine ⟨ι, fun ν => ?_⟩
-  have hj : (channelList (M.law r.1) r.2).idxOf ν < (channelList (M.law r.1) r.2).length :=
-    List.idxOf_lt_length_of_mem (mem_toList.2 (mem_univ ν))
+  have hj := List.idxOf_lt_length_of_mem (l := channelList (M.law r.1) r.2)
+    (mem_toList.2 (mem_univ ν))
   have := hc _ (List.mem_ofFn.2 ⟨⟨_, hj⟩, rfl⟩)
-  simp [unitCount, hι, List.get_eq_getElem] at this
-  omega
+  simp [unitCount, hι, List.get_eq_getElem] at this; omega
 
 end Cslib.Circuits.Arithmetic.Separation.GroupProgram

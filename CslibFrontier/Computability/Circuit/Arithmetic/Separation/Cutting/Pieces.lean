@@ -13,6 +13,7 @@ public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Dealing.
 public import CslibFrontier.Computability.Circuit.Arithmetic.Separation.GroupProgram.Time
 public import CslibFrontier.Foundations.Combinatorics.StagedTree
 import CslibFrontier.Computability.Circuit.Arithmetic.Separation.Pieces.Program
+import Mathlib.Combinatorics.Enumerative.DoubleCounting
 
 /-!
 # The pieces of thin trees
@@ -131,13 +132,11 @@ theorem card_base_piece_le (hk : 0 < k) (hkK : k ≤ 4 * (K + K)) (hM : 0 < M)
 /-- Each unit has two holders. -/
 private theorem sum_card_filter_holds_le {U P : Type*} [Fintype P] [DecidableEq P]
     (h : U → Bool → P) (S : Finset U) : ∑ a, #(S.filter (Play.Holds h a)) ≤ 2 * #S := by
-  simp only [card_filter]
-  rw [sum_comm, mul_comm, ← smul_eq_mul, ← sum_const]
-  refine sum_le_sum fun u _ => ?_
-  rw [← card_filter]
-  refine (card_le_card (t := {h u false, h u true}) fun a ha => ?_).trans card_le_two
-  obtain ⟨d, rfl⟩ := (mem_filter.1 ha).2
-  cases d <;> simp
+  refine (sum_card_bipartiteAbove_eq_sum_card_bipartiteBelow (Play.Holds h)).le.trans ?_
+  rw [Nat.mul_comm, ← Nat.nsmul_eq_mul]
+  refine S.sum_le_card_nsmul _ 2 fun u _ =>
+    (card_le_card (t := {h u false, h u true}) fun a ha => ?_).trans card_le_two
+  rcases (mem_filter.1 ha).2 with ⟨false | true, rfl⟩ <;> simp
 
 /-- **The cut units of a piece** (the proof of Proposition J.2, p. 53: "By part (b) of the theorem
 a piece has at most `ΛM^(1−γ)Nℓ ≤ KTΛ/v^300` bits in cut packets, besides the dead ones"): for a
@@ -220,11 +219,7 @@ theorem cellCount_add_roleUnitCount_le (hk : 0 < k) (hkK : k ≤ 4 * (K + K)) (h
         (by omega))
     · have h1 := StagedTree.light_units_le (T := T) (by omega) hx
       have h2 := T.sumBelow_children_le (TT.units n o) x
-      have h3 : T.sumBelow (fun p => (TT.units n o p + ∑ c ∈ T.children p, TT.units n o c) * k) x
-          = (T.sumBelow (TT.units n o) x + T.sumBelow (fun p => ∑ c ∈ T.children p,
-            TT.units n o c) x) * k := by
-        simp only [StagedTree.sumBelow, ← sum_mul, sum_add_distrib]
-      rw [h3]
+      simp only [StagedTree.sumBelow, ← sum_mul, sum_add_distrib] at h1 h2 ⊢
       nlinarith
   · -- the units at the beginning of the base parties of the piece
     calc (∑ p ∈ P, if (p : ℕ) < K + K then lg M ^ C * N else 0) * k
@@ -263,13 +258,13 @@ theorem exists_slpTab (hk : 0 < k) {Y : ℕ} (hY : 6 ≤ Y) (hMN : (M * N) ^ C �
       Fin (Y ^ 4) :=
     ⟨Sum.elim (fun q => (x.1 q.1 q.2 : ℕ)) (fun ν => (x.2 ν : ℕ)) (e.symm i), by
       rcases e.symm i with q | ν
-      · exact (Nat.lt_succ_iff.1 (x.1 q.1 q.2).2).trans_lt (hN.trans_lt hY4)
-      · exact (x.2 ν).2.trans_le ((TT.U1_le.trans hMN).trans hY4.le)⟩
+      · exact (Nat.lt_succ_iff.1 (x.1 q.1 q.2).isLt).trans_lt (hN.trans_lt hY4)
+      · exact (x.2 ν).isLt.trans_le ((TT.U1_le.trans hMN).trans hY4.le)⟩
   -- the program of the thin trees, on these inputs
   have hlt (f) (hf : f ∈ TT.program.computed) (x) : f x < (M * N) ^ C :=
     TT.program.slpN.elim fun _ hP => (hP f hf).elim fun _ hj => hj x ▸ Fin.isLt _
   have hσ (i : Fin TT.program.numInputs) : ∃ j, ∀ x, inp j x =
-      ⟨TT.program.input i x, (TT.program.input i x).2.trans_le (hMN.trans hY4.le)⟩ := by
+      ⟨TT.program.input i x, (TT.program.input i x).isLt.trans_le (hMN.trans hY4.le)⟩ := by
     rcases TT.program.input_eq i with ⟨a, c, h⟩ | ⟨ν, h⟩
     · exact ⟨e (.inl (a, c)), fun x => Fin.ext (by simp [inp, h])⟩
     · exact ⟨e (.inr ν), fun x => Fin.ext (by simp [inp, h])⟩
@@ -299,7 +294,7 @@ theorem exists_slpTab (hk : 0 < k) {Y : ℕ} (hY : 6 ≤ Y) (hMN : (M * N) ^ C �
   -- the check of the numbers of units
   have hpair (x : (Fin (K + K) → Fin (K + K) → Fin (N + 1)) × (TT.moves.Channel → Fin TT.U1))
       (p a : Fin (K + K)) : (x.1 p a : ℕ) + x.1 a p ≤ 2 * Y :=
-    (Nat.add_le_add (Nat.lt_succ_iff.1 (x.1 p a).2) (Nat.lt_succ_iff.1 (x.1 a p).2)).trans
+    (Nat.add_le_add (Nat.lt_succ_iff.1 (x.1 p a).isLt) (Nat.lt_succ_iff.1 (x.1 a p).isLt)).trans
       (by omega)
   have hY3 : 2 * Y ≤ 2 * Y ^ 3 := Nat.mul_le_mul_left 2 (Nat.le_self_pow (by norm_num) Y)
   obtain ⟨H3, s3, u3, f3⟩ := hB.stage (a := 6) s2
@@ -311,7 +306,8 @@ theorem exists_slpTab (hk : 0 < k) {Y : ℕ} (hY : 6 ≤ Y) (hMN : (M * N) ^ C �
         fun x => hB.lt_of_le_two_mul_pow_three ((hpair x p a).trans hY3))
         fun x => hB.lt_of_le_two_mul_pow_three ((sum_le_sum fun a _ => hpair x p a).trans (by
           rw [sum_const, card_univ, Fintype.card_fin, smul_eq_mul]
-          nlinarith [Nat.pow_le_pow_right (by omega : 0 < Y) (show 2 ≤ 3 by norm_num)])))))
+          have hY23 : Y ^ 2 ≤ Y ^ 3 := Nat.pow_le_pow_right (by omega) (by norm_num)
+          nlinarith [hY23])))))
     (by norm_num)
   -- the program as a list of steps
   obtain ⟨fn, hfn, hmem⟩ := s3.exists_isSlpStep

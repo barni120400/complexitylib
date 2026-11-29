@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Foundations.Geometry.Polygonal.SegmentCuts
 import CslibFrontier.Foundations.Geometry.Polygonal.AttachmentParameters
 import CslibFrontier.Foundations.Geometry.Polygonal.CoordinateOrder
-import CslibFrontier.Foundations.Geometry.Polygonal.Germs
+import CslibFrontier.Foundations.Geometry.Polygonal.RouteInterior
 import CslibFrontier.Foundations.Data.List.ConsecutivePairs
 import CslibFrontier.Foundations.Data.List.FlatMapPositions
 import CslibFrontier.Tactic.LinarithCast
@@ -277,11 +277,9 @@ private theorem parameterRoute_ends (p : Route) (S : Finset ℝ) (c : ℂ →ᵃ
   have he := sourceSamples_ends p S c
   constructor
   · simp only [parameterRoute, Route.start, Fin.val_zero, he.1, sourcePosition,
-      Fin.val_zero, Nat.cast_zero, zero_add, Complex.ofReal_zero]
-  · have hlast : (mapAtCuts p S c F).segments = (sourceSamples p S c).length - 1 :=
-      mapAtCuts_segments p S c F
-    simp only [parameterRoute, Route.finish, Fin.val_last, hlast, he.2, sourcePosition,
-      Fin.val_last, Route.segments, Nat.cast_add, Nat.cast_one]
+      Nat.cast_zero, zero_add, Complex.ofReal_zero]
+  · simp only [parameterRoute, Route.finish, Fin.val_last, mapAtCuts_segments p S c F, he.2,
+      sourcePosition, Route.segments, Nat.cast_add, Nat.cast_one]
 
 private theorem mapAtCuts_adjacent (p : Route) (S : Finset ℝ) (c : ℂ →ᵃ[ℝ] ℝ) (F : ℂ → ℂ)
     (i : Fin (mapAtCuts p S c F).segments) :
@@ -362,14 +360,11 @@ private theorem mapAtCuts_parameter (p : Route)
   have hβ := segmentCuts_mem_Icc (List.getElem_mem hk)
   have hαβ : C[k] < C[k + 1] := (segmentCuts_sorted S _ _).strictMono_get
     (show (⟨k, by omega⟩ : Fin C.length) < ⟨k + 1, hk⟩ from Nat.lt_succ_self k)
-  refine ⟨j, C[k], C[k + 1], hα.1, hαβ, hβ.2, ?_, ?_, ?_⟩
-  · exact segmentCuts_adjacent_no_level S c
-      (a := p.point j.castSucc) (b := p.point j.succ) hk
-  · intro t ht
-    rw [heval, hx, hy]
+  refine ⟨j, C[k], C[k + 1], hα.1, hαβ, hβ.2, segmentCuts_adjacent_no_level S c hk,
+    fun t ht => ?_, fun t => ?_⟩
+  · rw [heval, hx, hy]
     exact (segmentCuts_map_lineMap S c F hF _ _ hk ht).symm
-  · intro t
-    rw [hpos, hxp, hyp]
+  · rw [hpos, hxp, hyp]
     change AffineMap.lineMap ((j.val : ℝ) + C[k]) ((j.val : ℝ) + C[k + 1]) t =
       (j.val : ℝ) + AffineMap.lineMap C[k] C[k + 1] t
     simp only [AffineMap.lineMap_apply_ring']
@@ -378,8 +373,8 @@ private theorem mapAtCuts_parameter (p : Route)
 private theorem parameterRoute_real (p : Route) (S : Finset ℝ) (c : ℂ →ᵃ[ℝ] ℝ) (F : ℂ → ℂ)
     (i : Fin (mapAtCuts p S c F).segments) (t : ℝ) :
     (parameterRoute p S c F).eval i t =
-      (((parameterRoute p S c F).eval i t).re : ℝ) := by
-  exact Complex.ext (by simp)
+      (((parameterRoute p S c F).eval i t).re : ℝ) :=
+  Complex.ext (by simp)
     (by simp [Route.eval, parameterRoute, AffineMap.lineMap_apply_module'])
 
 private theorem parameterRoute_open (p : Route) (S : Finset ℝ) (c : ℂ →ᵃ[ℝ] ℝ) (F : ℂ → ℂ) :
@@ -404,19 +399,7 @@ private theorem mapAtCuts_atEnd (p : Route) (S : Finset ℝ) (c : ℂ →ᵃ[ℝ
   · intro he
     have hc : q.eval i t = q.endpoint b := by
       rw [parameterRoute_real p S c F i t, he, hend]
-    cases b
-    · have hz : q.eval 0 0 = q.endpoint false := by simp [Route.eval, Route.endpoint, Route.start]
-      have hp := hq.position_eq_of_eval_eq (parameterRoute_open p S c F) i 0 ht
-        (by constructor <;> norm_num) (hc.trans hz.symm)
-      simpa only [Route.AtEnd, Bool.false_eq_true, ↓reduceIte, Route.position,
-        Fin.val_zero, Nat.cast_zero, add_zero] using hp
-    · have hz : q.eval (Fin.last q.bends) 1 = q.endpoint true := by
-        simp [Route.eval, Route.endpoint, Route.finish, Route.segments]
-      have hp := hq.position_eq_of_eval_eq (parameterRoute_open p S c F) i (Fin.last q.bends) ht
-        (by constructor <;> norm_num) (hc.trans hz.symm)
-      simpa only [q, parameterRoute, Route.AtEnd, ↓reduceIte, Route.position, Fin.val_last,
-        Route.segments,
-        Nat.cast_add, Nat.cast_one] using hp
+    exact hq.atEnd_of_eval_eq_endpoint (parameterRoute_open p S c F) i ht b hc
 
 include hF in
 /-- Each indexed image piece comes from one strictly positive source parameter interval.
@@ -483,7 +466,6 @@ private theorem sourceSamples_piece (p : Route) (S : Finset ℝ)
   let C := cuts S c (p.point j.castSucc) (p.point j.succ)
   have hdef : sourceSamples p S c = L.flatMap f ++ [(Fin.last p.bends,1)] := rfl
   have hLlen : L.length = p.segments := List.length_finRange
-  have hkC : k+1 < C.length := hk
   let prefLen := ((L.take j.val).flatMap f).length
   have hj : j.val < L.length := by simpa only [L, List.length_finRange] using j.isLt
   have hget : L[j.val] = j := by simp [L]

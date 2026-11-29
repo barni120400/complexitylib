@@ -86,14 +86,18 @@ namespace Cslib.Crypto.AnonymousToken
 
 open Cslib Cslib.Probability Cslib.OracleComp Cslib.Crypto.Protocols.VOLE
 open scoped ENNReal NNReal
-private theorem isCostBounded_sample_bind_pure_zero {ι α β : Type} (spec : OracleSpec ι)
+
+/-- Zero-cost bound for sampling and mapping a pure return value under
+`Sum.elim (fun _ => 0) outCost`. -/
+theorem isCostBounded_sample_bind_pure_zero {ι α β : Type} (spec : OracleSpec ι)
     {outCost : ι → ℕ} (m : ProbComp α) (f : α → β) :
     IsCostBounded (Sum.elim (fun _ => 0) outCost)
       (ProbOracleComp.sample (spec := spec) m >>= fun x => pure (f x)) 0 :=
   ((ProbOracleComp.isCostBounded_sample _ m).bind fun x =>
     OracleComp.IsCostBounded.pure (f x) 0).mono (Nat.zero_le 0)
 
-private theorem run_interpret_sumUnif_isCostBounded
+/-- Lift per-query cost bounds through stateful `OracleComp.interpret` with `unifFin` sampling. -/
+theorem run_interpret_sumUnif_isCostBounded
     {ιReq ιRO : Type} {ReqSpec : ιReq → Type} {ROSpec : ιRO → Type}
     {ιOut : Type} {OutSpec : ιOut → Type} {S α : Type}
     (inner : (q : ιReq ⊕ ιRO) → StateT S (ProbOracleComp OutSpec) ((ReqSpec ⊕ₒ ROSpec) q))
@@ -120,6 +124,7 @@ private theorem run_interpret_sumUnif_isCostBounded
   · exact hReq req s
   · exact hRO qRO s
 
+/-- Unit-cost bound for sampling a condition and conditionally issuing one external query. -/
 private theorem isCostBounded_sample_ite_query {ι R S : Type} {spec : OracleSpec ι}
     (m : ProbComp (Bool × S)) (q : ι) (f : S → spec q → R × S) (g : S → R × S) :
     IsCostBounded (Sum.elim (fun _ => 0) (fun _ => 1))
@@ -133,8 +138,9 @@ private theorem isCostBounded_sample_ite_query {ι R S : Type} {spec : OracleSpe
     exact (OracleComp.IsCostBounded.query (spec := probOracleSpec _) (Sum.inr q)).bind
       fun _ => OracleComp.IsCostBounded.pure _ 0
 
-
-private theorem bind_tsum_add_voleithKSBound_toNNReal {Keys : Type}
+/-- Transfer a pointwise additive `ℝ≥0∞` game bound across a shared `keyDist` into `ℝ≥0`
+`succProbability`. -/
+theorem bind_tsum_add_voleithKSBound_toNNReal {Keys : Type}
     (romGame extGame : Experiment)
     (keyDist : PMF Keys) (lhs rhs : Keys → PMF Bool) (bound : ℝ≥0)
     (hkey_le : ∀ k, (lhs k) true ≤ (rhs k) true + (bound : ℝ≥0∞))
@@ -160,7 +166,7 @@ private theorem bind_tsum_add_voleithKSBound_toNNReal {Keys : Type}
   rw [ENNReal.toNNReal_add (PMF.apply_ne_top _ _) ENNReal.coe_ne_top, ENNReal.toNNReal_coe] at hnn
   exact hnn
 
-
+/-- Evaluating `runState` against `voleithMemoizeProg` equals `runWith voleithMemoize`. -/
 private theorem eval_runState_voleithMemoizeProg {d sdLen comLen rowLen : ℕ}
     {Stmt Seed IV PreMsg Chal α : Type}
     [BEq (LeafQuery d Seed IV)] [BEq (FSQuery d comLen rowLen Stmt IV PreMsg)]
@@ -436,17 +442,14 @@ theorem unextractedTokenExperiment_succProbability_le_extracted {d sdLen comLen 
       S.sign keys.2 (targetFn p.message p.opening)
     let signH : Payload Message Opening → StateT (List (Payload Message Opening × Sig)) PMF Sig :=
       fun p log => (ProbComp.eval (signO p)).map fun sig => (sig, log ++ [(p, sig)])
+    let extRun := (OracleComp.interpret
+      (OracleComp.sumHandler
+        (fun n => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin n)))
+        (romToExtractedInner expand decWit chalToIdx checkRel))
+      (A keys.1)).run ([], [])
     have hlog_map :
-        ProbComp.eval ((Prod.fst <$> (OracleComp.interpret
-            (OracleComp.sumHandler
-              (fun n => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin n)))
-              (romToExtractedInner expand decWit chalToIdx checkRel))
-            (A keys.1)).run ([], [])).runLog signO) =
-          (ProbOracleComp.runWith signH ((OracleComp.interpret
-              (OracleComp.sumHandler
-                (fun n => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin n)))
-                (romToExtractedInner expand decWit chalToIdx checkRel))
-              (A keys.1)).run ([], [])) []).map (Prod.map Prod.fst id) := by
+        ProbComp.eval ((Prod.fst <$> extRun).runLog signO) =
+          (ProbOracleComp.runWith signH extRun []).map (Prod.map Prod.fst id) := by
       simp only [ProbOracleComp.runLog, ProbOracleComp.runState_map, StateT.run_map,
         ProbOracleComp.eval_runState, ProbComp.eval_map]
       congr 2
@@ -687,7 +690,7 @@ private def romConservationToExtractedRequest
 
 
 /-- Project a full `Conservation.Request` onto its public `ROMConservationQuery`. -/
-private def romConservationToPublicQuery {Nullifier Context Opening Commitment Sig : Type} :
+@[expose] def romConservationToPublicQuery {Nullifier Context Opening Commitment Sig : Type} :
     Conservation.Request Nullifier Context Opening Commitment Sig →
       ROMConservationQuery Nullifier Context Commitment
   | .issue r => .issue ⟨r.ctx, r.amount, r.commitment⟩
@@ -769,7 +772,9 @@ private theorem acceptLocal_toExtractedRequest_of_rel
     | .issue _ => none
     | .spend q => if q.ctx = ctx then some q.debit else none).sum
 
-private theorem romHasSpentNullifier_map {Nullifier Context Opening Commitment Sig : Type}
+/-- `romHasSpentNullifier` agrees under `romConservationToPublicQuery` with
+`Conservation.hasSpentNullifier`. -/
+theorem romHasSpentNullifier_map {Nullifier Context Opening Commitment Sig : Type}
     [DecidableEq Nullifier] [DecidableEq Context]
     (reqs : List (Conservation.Request Nullifier Context Opening Commitment Sig))
     (ctx : Context) (nf : Nullifier) :
@@ -778,7 +783,9 @@ private theorem romHasSpentNullifier_map {Nullifier Context Opening Commitment S
   simp only [romHasSpentNullifier, Conservation.hasSpentNullifier, List.any_map]
   exact congrArg _ (funext fun x => by cases x <;> rfl)
 
-private theorem romIssuedAmount_map {Nullifier Context Opening Commitment Sig : Type}
+/-- `romIssuedAmount` agrees under `romConservationToPublicQuery` with
+`Conservation.issuedAmount`. -/
+theorem romIssuedAmount_map {Nullifier Context Opening Commitment Sig : Type}
     [DecidableEq Context]
     (reqs : List (Conservation.Request Nullifier Context Opening Commitment Sig))
     (ctx : Context) :
@@ -789,7 +796,9 @@ private theorem romIssuedAmount_map {Nullifier Context Opening Commitment Sig : 
   exact congrArg (fun f => (reqs.filterMap f).sum) (funext fun r => by
     cases r <;> simp [romConservationToPublicQuery, apply_ite])
 
-private theorem romGrantedRefund_map {Nullifier Context Opening Commitment Sig : Type}
+/-- `romGrantedRefund` agrees under `romConservationToPublicQuery` with
+`Conservation.grantedRefund`. -/
+theorem romGrantedRefund_map {Nullifier Context Opening Commitment Sig : Type}
     [DecidableEq Context]
     (reqs : List (Conservation.Request Nullifier Context Opening Commitment Sig))
     (ctx : Context) :
@@ -800,7 +809,9 @@ private theorem romGrantedRefund_map {Nullifier Context Opening Commitment Sig :
   exact congrArg (fun f => (reqs.filterMap f).sum) (funext fun r => by
     cases r <;> simp [romConservationToPublicQuery, Option.filter, apply_ite])
 
-private theorem romSpentDebit_map {Nullifier Context Opening Commitment Sig : Type}
+/-- `romSpentDebit` agrees under `romConservationToPublicQuery` with
+`Conservation.spentDebit`. -/
+theorem romSpentDebit_map {Nullifier Context Opening Commitment Sig : Type}
     [DecidableEq Context]
     (reqs : List (Conservation.Request Nullifier Context Opening Commitment Sig))
     (ctx : Context) :
@@ -1102,24 +1113,22 @@ theorem unextractedConservationExperiment_succProbability_le_extracted {d sdLen 
           (some sig, log ++ [(q, some sig)])
       else
         PMF.pure (none, log)
+    let extRun := (OracleComp.interpret
+      (OracleComp.sumHandler
+        (fun n => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin n)))
+        (consToExtractedInner expand decWit chalToIdx checkRel keys.1))
+      (A keys.1)).run ([], [])
     have hlog_map :
-        ProbComp.eval ((Prod.fst <$> (OracleComp.interpret
-            (OracleComp.sumHandler
-              (fun n => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin n)))
-              (consToExtractedInner expand decWit chalToIdx checkRel keys.1))
-            (A keys.1)).run ([], [])).runLogWith
+        ProbComp.eval ((Prod.fst <$> extRun).runLogWith
             (Conservation.extractedIssuerOracle com tag S keys)) =
-          (ProbOracleComp.runWith issuerH ((OracleComp.interpret
-              (OracleComp.sumHandler
-                (fun n => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin n)))
-                (consToExtractedInner expand decWit chalToIdx checkRel keys.1))
-              (A keys.1)).run ([], [])) []).map (Prod.map Prod.fst id) := by
+          (ProbOracleComp.runWith issuerH extRun []).map (Prod.map Prod.fst id) := by
       simp only [ProbOracleComp.runLogWith, ProbOracleComp.runState_map, StateT.run_map,
         ProbOracleComp.eval_runState, ProbComp.eval_map]
       congr 2 with q log
       simp only [ProbOracleComp.logOracle, Conservation.extractedIssuerOracle, issuerH]
       cases Conservation.acceptRequest com tag S keys.1 (log.map Prod.fst) q
-      · simp only [Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure]; rfl
+      · simp only [Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure]
+        rfl
       · simp only [↓reduceIte, ProbComp.eval_map, PMF.map_comp, Function.comp_def]
     erw [hlog_map]
     have hrun := ProbOracleComp.runWith_run_interpret

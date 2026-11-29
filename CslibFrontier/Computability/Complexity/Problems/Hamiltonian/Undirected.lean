@@ -142,8 +142,7 @@ private theorem mem_split_snd_iff {G : Graph} {a b : ℕ} :
       ∃ e ∈ G.edges, a = G.splitVertex e.1 2 ∧ b = G.splitVertex e.2 0 := by
   simp only [split, List.mem_append, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false,
     List.mem_map, Prod.mk.injEq]
-  refine or_congr Iff.rfl (exists_congr fun e => and_congr_right fun _ => ?_)
-  exact ⟨fun ⟨h₁, h₂⟩ => ⟨h₁.symm, h₂.symm⟩, fun ⟨h₁, h₂⟩ => ⟨h₁.symm, h₂.symm⟩⟩
+  exact or_congr Iff.rfl (exists_congr fun _ => and_congr_right fun _ => and_congr eq_comm eq_comm)
 
 private theorem adj_split_iff {G : Graph} {a b : ℕ} :
     G.split.toSimpleGraph.Adj a b ↔ a ≠ b ∧ ((a, b) ∈ G.split.edges ∨ (b, a) ∈ G.split.edges) :=
@@ -168,9 +167,8 @@ private theorem adj_out_in_iff {G : Graph} {u v : ℕ} (hu : u ∈ G.vertices) (
   · rintro ⟨-, (⟨w, -, h | h⟩ | ⟨⟨a, b⟩, he, h₁, h₂⟩) | (⟨w, -, h | h⟩ | ⟨e, -, h₁, h₂⟩)⟩ <;>
       try omega
     exact eq_of_idxOf_eq hu h₁.1.symm ▸ eq_of_idxOf_eq hv h₂.1.symm ▸ he
-  · intro h
-    refine ⟨by simp [splitVertex_eq_splitVertex_iff], Or.inl (Or.inr ⟨(u, v), h, ?_, ?_⟩)⟩ <;>
-      exact ⟨rfl, trivial⟩
+  · exact fun h => ⟨by simp [splitVertex_eq_splitVertex_iff],
+      Or.inl (Or.inr ⟨(u, v), h, ⟨rfl, trivial⟩, ⟨rfl, trivial⟩⟩)⟩
 
 /-- A middle vertex is adjacent only to the two other vertices of its gadget. -/
 private theorem eq_of_adj_mid {G : Graph} {v x : ℕ}
@@ -200,8 +198,6 @@ private theorem eq_of_adj_out {G : Graph} {v x : ℕ} (hv : v ∈ G.vertices)
 /-- The gadgets of the vertices of `p`, in order. -/
 private def gadgets (G : Graph) (p : List ℕ) : List ℕ :=
   p.flatMap fun v => [G.splitVertex v 0, G.splitVertex v 1, G.splitVertex v 2]
-
-private theorem split_fst (G : Graph) : G.split.vertices = gadgets G G.vertices := rfl
 
 private theorem gadgets_nil (G : Graph) : gadgets G [] = [] := rfl
 
@@ -236,20 +232,18 @@ private theorem getLast?_gadgets (G : Graph) (p : List ℕ) :
 private theorem nodup_gadgets_iff {G : Graph} {p : List ℕ} (hp : ∀ v ∈ p, v ∈ G.vertices) :
     (gadgets G p).Nodup ↔ p.Nodup := by
   rw [gadgets, List.nodup_flatMap]
-  constructor
-  · rintro ⟨-, h⟩
-    exact h.imp fun {a b} hab (h : a = b) => hab (List.mem_cons_self ..) (h ▸ List.mem_cons_self ..)
-  · intro h
-    refine ⟨fun v _ => ?_, h.imp_of_mem fun {a b} _ hb hab x hxa hxb => ?_⟩
-    · simp [splitVertex_eq_splitVertex_iff]
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hxa hxb
-      apply hab
-      rcases hxa with rfl | rfl | rfl <;> rcases hxb with h | h | h <;>
-        exact ((splitVertex_eq_splitVertex_iff_of_mem (hp b hb)).1 h).1
+  refine ⟨fun ⟨_, h⟩ =>
+    h.imp fun {a b} hab (heq : a = b) => hab (List.mem_cons_self ..) (heq ▸ List.mem_cons_self ..),
+    fun h => ⟨fun v _ => by simp [splitVertex_eq_splitVertex_iff],
+      h.imp_of_mem fun {a b} _ hb hab x hxa hxb => ?_⟩⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hxa hxb
+  apply hab
+  rcases hxa with rfl | rfl | rfl <;> rcases hxb with h | h | h <;>
+    exact ((splitVertex_eq_splitVertex_iff_of_mem (hp b hb)).1 h).1
 
 private theorem mem_gadgets_iff_of_forall_mem_iff {G : Graph} {p : List ℕ}
     (hp : ∀ v, v ∈ p ↔ v ∈ G.vertices) (x : ℕ) : x ∈ gadgets G p ↔ x ∈ G.split.vertices := by
-  simp only [split_fst, mem_gadgets, hp]
+  simp only [mem_split_fst_iff, mem_gadgets, hp]
 
 private theorem forall_mem_iff_of_mem_gadgets_iff {G : Graph} {p : List ℕ}
     (hp : ∀ v ∈ p, v ∈ G.vertices) (hcov : ∀ x, x ∈ gadgets G p ↔ x ∈ G.split.vertices) (v : ℕ) :
@@ -276,10 +270,8 @@ private theorem isChain_gadgets_iff {G : Graph} {p : List ℕ} (hp : ∀ v ∈ p
       cases p with
       | nil => simp
       | cons b p => simp [adj_out_in_iff ha (hp' b (List.mem_cons_self ..))]
-    rw [gadgets_cons, show ∀ l : List ℕ, G.splitVertex a 0 :: G.splitVertex a 1 ::
-      G.splitVertex a 2 :: l = [G.splitVertex a 0, G.splitVertex a 1, G.splitVertex a 2] ++ l
-      from fun _ => rfl, List.isChain_append, ih hp', head?_gadgets, hhead,
-      List.isChain_cons (x := a)]
+    change ([G.splitVertex a 0, G.splitVertex a 1, G.splitVertex a 2] ++ gadgets G p).IsChain _ ↔ _
+    rw [List.isChain_append, ih hp', head?_gadgets, hhead, List.isChain_cons (x := a)]
     exact ⟨fun ⟨_, h₁, h₂⟩ => ⟨h₂, h₁⟩, fun ⟨h₁, h₂⟩ => ⟨h₃, h₂, h₁⟩⟩
 
 /-- Along declared vertices, a closed chain of gadgets is a closed directed walk. -/
@@ -343,23 +335,21 @@ private theorem exists_eq_gadgets {G : Graph} (n : ℕ) : ∀ (l : List ℕ) (v 
         · have := hnd₁.getElem_inj_iff.1 (h.trans hsucc.symm)
           omega
     subst hj₀
-    obtain ⟨l₂, rfl⟩ : ∃ l₂, l₁ = G.splitVertex v 1 :: G.splitVertex v 2 :: l₂ := by
-      rcases l₁ with _ | ⟨b, _ | ⟨c, l₂⟩⟩
-      · simp at hj
-      · simp at hj₁
-      · exact ⟨l₂, by rw [← hjm, ← hsucc]; rfl⟩
+    rcases l₁ with _ | ⟨b, _ | ⟨c, l₂⟩⟩
+    · simp at hj
+    · simp at hj₁
+    obtain ⟨rfl, rfl⟩ : b = G.splitVertex v 1 ∧ c = G.splitVertex v 2 := ⟨hjm, hsucc⟩
     rcases l₂ with _ | ⟨x, l₃⟩
     · exact ⟨[v], by simpa using hv, rfl⟩
     -- The vertex after `out(v)` is the entry of an out-neighbour `w` of `v`.
     rcases eq_of_adj_out hv (List.isChain_cons_cons.1 hch₁.tail).1 with rfl | ⟨w, -, rfl⟩
     · simp at hnd₁
-    have hmid' : ∀ u ∈ G.vertices, G.splitVertex u 0 ∈ G.splitVertex w 0 :: l₃ →
+    have hmid' (u : ℕ) (hu : u ∈ G.vertices) (hu0 : G.splitVertex u 0 ∈ G.splitVertex w 0 :: l₃) :
         G.splitVertex u 1 ∈ G.splitVertex w 0 :: l₃ := by
-      intro u hu hu0
-      rcases List.mem_append.1 (show G.splitVertex u 1 ∈
-          [G.splitVertex v 0, G.splitVertex v 1, G.splitVertex v 2] ++ (G.splitVertex w 0 :: l₃)
-          from hmid u hu (List.mem_append_right
-            [G.splitVertex v 0, G.splitVertex v 1, G.splitVertex v 2] hu0)) with h | h
+      have hm1 : G.splitVertex u 1 ∈
+          [G.splitVertex v 0, G.splitVertex v 1, G.splitVertex v 2] ++ (G.splitVertex w 0 :: l₃) :=
+        hmid u hu (by simp [hu0])
+      rcases List.mem_append.1 hm1 with h | h
       · obtain ⟨r, -, h⟩ := mem_triple.1 h
         rw [splitVertex_eq_splitVertex_iff.2 ⟨(splitVertex_eq_splitVertex_iff.1 h).1, rfl⟩] at hu0
         exact absurd (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hu0)) hnd₀
@@ -376,11 +366,10 @@ private theorem chain_reverse_coe {α : Type*} {R : α → α → Prop} (hR : �
   cases l with
   | nil => rfl
   | cons a l =>
-    have hrot : (((a :: l).reverse : List α) : Cycle α) = (a :: l.reverse : List α) := by
-      rw [Cycle.coe_eq_coe, List.reverse_cons]
-      exact List.isRotated_append
-    rw [hrot, Cycle.chain_coe_cons, Cycle.chain_coe_cons,
-      show a :: (l.reverse ++ [a]) = (a :: (l ++ [a])).reverse by simp, List.isChain_reverse]
+    have hrot : (((a :: l).reverse : List α) : Cycle α) = (a :: l.reverse : List α) :=
+      Cycle.coe_eq_coe.2 ((List.reverse_cons (a := a) (as := l)).symm ▸ List.isRotated_append)
+    have hrev : a :: (l.reverse ++ [a]) = (a :: (l ++ [a])).reverse := by simp
+    rw [hrot, Cycle.chain_coe_cons, Cycle.chain_coe_cons, hrev, List.isChain_reverse]
     exact List.IsChain.iff fun x y => ⟨hR y x, hR x y⟩
 
 /-! ### Correctness of the reductions -/
@@ -396,18 +385,15 @@ theorem split_mem_HamPath_iff (G : Graph) (s t : ℕ) :
   · rintro ⟨q, hnd, hcov, hs, ht, hch⟩
     obtain ⟨p, hp, rfl⟩ := exists_eq_gadgets q.length q s le_rfl hch hnd
       (fun x hx => (hcov x).1 hx) hs
-      (fun u h => by
-        rw [ht, Option.some.injEq, splitVertex_eq_splitVertex_iff] at h
-        omega)
+      (fun u h => by simp [ht, splitVertex_eq_splitVertex_iff] at h)
       (fun u hu _ => (hcov _).2 (splitVertex_mem_split_fst_iff.2 ⟨hu, by omega⟩))
-    refine ⟨p, (nodup_gadgets_iff hp).1 hnd, forall_mem_iff_of_mem_gadgets_iff hp hcov, ?_, ?_,
+    have hend {x u r} (hx : x ∈ p) (h : G.splitVertex x r = G.splitVertex u r) : x = u :=
+      ((splitVertex_eq_splitVertex_iff_of_mem (hp x hx)).mp h.symm).1.symm
+    obtain ⟨a, ha, h⟩ := Option.map_eq_some_iff.1 (head?_gadgets G p ▸ hs)
+    obtain ⟨b, hb, h'⟩ := Option.map_eq_some_iff.1 (getLast?_gadgets G p ▸ ht)
+    exact ⟨p, (nodup_gadgets_iff hp).1 hnd, forall_mem_iff_of_mem_gadgets_iff hp hcov,
+      hend (List.mem_of_head? ha) h ▸ ha, hend (List.mem_of_getLast? hb) h' ▸ hb,
       (isChain_gadgets_iff hp).1 hch⟩
-    · obtain ⟨a, ha, h⟩ := Option.map_eq_some_iff.1 (head?_gadgets G p ▸ hs)
-      rwa [← ((splitVertex_eq_splitVertex_iff_of_mem (hp a (List.mem_of_head? ha))).1 h.symm).1]
-        at ha
-    · obtain ⟨b, hb, h⟩ := Option.map_eq_some_iff.1 (getLast?_gadgets G p ▸ ht)
-      rwa [← ((splitVertex_eq_splitVertex_iff_of_mem (hp b (List.mem_of_getLast? hb))).1 h.symm).1]
-        at hb
   · rintro ⟨p, hnd, hcov, hs, ht, hch⟩
     have hp : ∀ v ∈ p, v ∈ G.vertices := fun v hv => (hcov v).1 hv
     exact ⟨gadgets G p, (nodup_gadgets_iff hp).2 hnd, mem_gadgets_iff_of_forall_mem_iff hcov,

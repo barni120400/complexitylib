@@ -457,8 +457,7 @@ theorem hgInv_dual {r : Fin n} {s : HgState n}
   · rw [hgRed_dual]
     have := h.feas i j
     split_ifs with hi hj <;> try omega
-    have h1 := h.minv_le i j hi (Bool.eq_false_iff.mpr hj)
-    have h2 := hmin j (Bool.eq_false_iff.mpr hj)
+    have := (hmin j (Bool.eq_false_iff.mpr hj)).trans (h.minv_le i j hi (Bool.eq_false_iff.mpr hj))
     omega
   · rw [hgRed_dual, h.tight i j hm, if_congr (h.tree_iff_used hm) rfl rfl]
     split_ifs <;> omega
@@ -470,8 +469,7 @@ theorem hgInv_dual {r : Fin n} {s : HgState n}
       fun e he => ?_, hp.tree⟩
     · obtain ⟨h1, h2⟩ := hp.head e he
       refine ⟨h1, ?_⟩
-      have het := hp.tree e (List.mem_of_mem_head? he)
-      rw [hgRed_dual, h2, ite_eq_left het, hgDual_minv, h1]
+      rw [hgRed_dual, h2, ite_eq_left (hp.tree e (List.mem_of_mem_head? he)), hgDual_minv, h1]
       split_ifs <;> omega
     · obtain ⟨h1, h2⟩ := hp.tail e he
       refine ⟨?_, h2⟩
@@ -523,22 +521,17 @@ theorem hgAugment {r : Fin n} {y z : Vector ℤ n} {mate : Vector (Option (Fin n
       · exact (hq.tail (i, j) (by simp [hql, he])).1
     · exact h.tight i j hm
   · rw [hmatch, matchedLeft_augment]
-    ext u
-    simp only [Finset.mem_union, Finset.mem_insert]
-    constructor
-    · rintro (hu | hu)
-      · rcases hp.matchedLeft_toFinset_subset u (by rwa [List.toFinset_reverse]) with
-          ⟨e, he, hue⟩ | hu
-        · rw [List.head?_reverse] at he
-          exact .inl (hue.symm.trans (hq.last e he))
-        · exact .inr hu
-      · exact .inr hu
-    · rintro (rfl | hu)
-      · obtain ⟨e, he⟩ := Option.ne_none_iff_exists'.mp
-          (mt List.getLast?_eq_none_iff.mp hq.ne_nil)
-        exact .inl (mem_matchedLeft.mpr ⟨e.2, List.mem_toFinset.mpr (hq.last e he ▸
-          List.mem_of_getLast? he)⟩)
-      · exact .inr hu
+    refine Finset.Subset.antisymm (Finset.union_subset (fun u hu => ?_)
+      (Finset.subset_insert _ _)) (Finset.insert_subset_iff.mpr ⟨?_, Finset.subset_union_right⟩)
+    · rcases hp.matchedLeft_toFinset_subset u (by rwa [List.toFinset_reverse]) with
+        ⟨e, he, rfl⟩ | hu
+      · rw [List.head?_reverse] at he
+        exact Finset.mem_insert.mpr (.inl (hq.last e he))
+      · exact Finset.mem_insert_of_mem hu
+    · obtain ⟨e, he⟩ := Option.ne_none_iff_exists'.mp
+        (mt List.getLast?_eq_none_iff.mp hq.ne_nil)
+      exact Finset.mem_union_left _ (mem_matchedLeft.mpr
+        ⟨e.2, List.mem_toFinset.mpr (hq.last e he ▸ List.mem_of_getLast? he)⟩)
 
 /-! #### Growing the tree -/
 
@@ -813,11 +806,11 @@ theorem hgStepInv_init {W : ℕ} {y z : Vector ℤ n} {mate : Vector (Option (Fi
   refine ⟨hI, h.y_bounds, h.z_bounds, h.free_z_zero, fun j => ?_, fun j => by simp [hgInit_path],
     fun j _ => by simp [hgInit_path], fun j j' hm => absurd hm (hI.root_free j')⟩
   rw [hgInit_minv]
-  have hf := h.feas r j
-  have hy := (h.y_bounds r).1
-  have hz := (h.z_bounds j).1
-  have hcw := (hc r j).2
-  unfold hgRed at hf ⊢
+  refine ⟨h.feas r j, ?_⟩
+  have := (h.y_bounds r).1
+  have := (h.z_bounds j).1
+  have := (hc r j).2
+  unfold hgRed
   omega
 
 theorem hgStepInv_dual {W : ℕ} {r : Fin n} {s : HgState n} {bestRow : Fin n → Fin n}
@@ -960,39 +953,23 @@ section Main
 
 variable {n : ℕ}
 
-private theorem foldl_min_le (c : Fin n × Fin n → ℤ) (u : Fin n) :
-    ∀ (l : List (Fin n)) (a : ℤ),
-      l.foldl (fun a v => min a (c (u, v))) a ≤ a ∧
-        ∀ v ∈ l, l.foldl (fun a v => min a (c (u, v))) a ≤ c (u, v) := by
-  intro l
-  induction l with
-  | nil => intro a; simp
-  | cons x l ih =>
-    intro a
-    obtain ⟨h1, h2⟩ := ih (min a (c (u, x)))
-    simp only [List.foldl_cons, List.mem_cons]
-    refine ⟨h1.trans (min_le_left _ _), fun v hv => ?_⟩
-    rcases hv with rfl | hv
-    · exact h1.trans (min_le_right _ _)
-    · exact h2 v hv
-
-private theorem foldl_min_ge (c : Fin n × Fin n → ℤ) (u : Fin n) {B : ℤ}
-    (hB : ∀ v, B ≤ c (u, v)) :
-    ∀ (l : List (Fin n)) {a : ℤ}, B ≤ a → B ≤ l.foldl (fun a v => min a (c (u, v))) a := by
-  intro l
-  induction l with
-  | nil => exact id
-  | cons x l ih => exact fun ha => ih (le_min ha (hB x))
+private theorem hgRowMin_eq_min (c : Fin n × Fin n → ℤ) (u : Fin n) :
+    hgRowMin c u = (c (u, u) :: (List.finRange n).map fun v => c (u, v)).min
+      (List.cons_ne_nil _ _) := by
+  simp only [hgRowMin, List.min, List.foldl_map]
 
 theorem hgRowMin_le (c : Fin n × Fin n → ℤ) (u v : Fin n) :
-    hgRowMin c u ≤ c (u, v) :=
-  (foldl_min_le c u _ _).2 v (List.mem_finRange v)
+    hgRowMin c u ≤ c (u, v) := by
+  rw [hgRowMin_eq_min]
+  exact List.min_le_of_mem (List.mem_cons_of_mem _
+    (List.mem_map_of_mem (f := fun w => c (u, w)) (List.mem_finRange v)))
 
 theorem hgRowMin_bounds {c : Fin n × Fin n → ℤ} {W : ℕ}
     (hc : ∀ u v, 0 ≤ c (u, v) ∧ c (u, v) ≤ W) (u : Fin n) :
-    0 ≤ hgRowMin c u ∧ hgRowMin c u ≤ W :=
-  ⟨foldl_min_ge c u (fun v => (hc u v).1) _ (hc u u).1,
-    (hgRowMin_le c u u).trans (hc u u).2⟩
+    0 ≤ hgRowMin c u ∧ hgRowMin c u ≤ W := by
+  refine ⟨?_, (hgRowMin_le c u u).trans (hc u u).2⟩
+  rw [hgRowMin_eq_min, List.le_min_iff, List.forall_mem_cons, List.forall_mem_map]
+  exact ⟨(hc u u).1, fun v _ => (hc u v).1⟩
 
 theorem hgOuter_start (c : Fin n × Fin n → ℤ) :
     HgOuter c (Vector.ofFn (hgRowMin c)) (Vector.replicate n 0) (Vector.replicate n none) := by
@@ -1204,10 +1181,8 @@ theorem exists_perm_assignment (c : Fin n × Fin n → ℤ) :
         (∀ u v, y u + z v ≤ c (u, v)) ∧ ∑ u, c (u, σ u) = ∑ u, y u + ∑ v, z v := by
   obtain ⟨M, y, z, hmin, hf, heq⟩ := exists_isMinCostPerfectMatching_potential_eq c
   obtain ⟨σ, rfl⟩ := exists_eq_permMatching hmin.1
-  refine ⟨σ, y, z, fun τ => ?_, fun u v => hf u v rfl, ?_⟩
-  · have := hmin.2 _ (isPerfectMatching_permMatching τ)
-    rwa [matchingCost_permMatching, matchingCost_permMatching] at this
-  · rwa [matchingCost_permMatching] at heq
+  refine ⟨σ, y, z, fun τ => ?_, fun u v => hf u v rfl, by rwa [matchingCost_permMatching] at heq⟩
+  simpa only [matchingCost_permMatching] using hmin.2 _ (isPerfectMatching_permMatching τ)
 
 end Main
 

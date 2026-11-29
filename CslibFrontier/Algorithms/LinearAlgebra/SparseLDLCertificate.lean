@@ -104,6 +104,9 @@ linear time. The kernel evaluates `mkRat` like the division it replaces.
   `EnvLDLCert.checkPosSemidef`: envelope certificates for sparse symmetric matrices.
 * `Cslib.LinearAlgebra.sparseResidual`, `Cslib.LinearAlgebra.SparseLyapunovCert`,
   `SparseLyapunovCert.check`.
+* `Cslib.LinearAlgebra.sparseShift`, `Cslib.LinearAlgebra.sparseQuadForm`,
+  `Cslib.LinearAlgebra.SparseInstabilityCert`, `SparseInstabilityCert.check`: the sparse form of
+  the instability certificate `Cslib.LinearAlgebra.InstabilityCert`.
 
 ## Main results
 
@@ -114,9 +117,14 @@ linear time. The kernel evaluates `mkRat` like the division it replaces.
   `L * diagonal d * Lᵀ + R`.
 * `Cslib.LinearAlgebra.EnvLDLCert.posDef_of_checkPosDef`,
   `Cslib.LinearAlgebra.EnvLDLCert.posSemidef_of_checkPosSemidef`: soundness over `ℝ`.
+* `Cslib.LinearAlgebra.EnvLDLCert.posDef_of_factorsSparseResidual`,
+  `Cslib.LinearAlgebra.EnvLDLCert.posSemidef_of_factorsSparseResidual`: residual soundness for a
+  symmetric `P`, shared by both sparse certificates.
 * `Cslib.LinearAlgebra.SparseLyapunovCert.posDef_of_check`: `P ≻ 0` and
   `-(Aᵀ * P + P * A) ≻ 0` over `ℝ`, with the statement of the dense
   `Cslib.LinearAlgebra.LyapunovCert.posDef_of_check`.
+* `Cslib.LinearAlgebra.SparseInstabilityCert.sound_of_check`: the statement of the dense
+  `Cslib.LinearAlgebra.InstabilityCert.sound_of_check`.
 -/
 
 public section
@@ -184,8 +192,7 @@ theorem ofSparse_apply [Add α] [Zero α] (m n : ℕ) (rows : List (List (ℕ ×
 
 theorem length_of_isSparseShape {m n : ℕ} {rows : List (List (ℕ × α))}
     (h : isSparseShape m n rows = true) : rows.length = m := by
-  simp only [isSparseShape, Bool.and_eq_true, beq_iff_eq] at h
-  exact h.1
+  exact beq_iff_eq.1 (Bool.and_eq_true_iff.1 h).1
 
 /-- The sparse form of a dense row, starting at column `k`. -/
 @[expose] def toSparseFrom : ℕ → List α → List (ℕ × α)
@@ -199,10 +206,8 @@ theorem sparseGet_toSparseFrom [AddMonoid α] (k : ℕ) (r : List α) (j : ℕ) 
   | cons x r ih =>
     rw [toSparseFrom, sparseGet_cons, ih]
     rcases lt_trichotomy k j with h | rfl | h
-    · obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_lt h
-      simp [show k ≠ k + m + 1 by omega, show k + m + 1 - k = m + 1 by omega,
-        show k + m + 1 - (k + 1) = m by omega]
-      omega
+    · have hsub : j - k = j - (k + 1) + 1 := by omega
+      simp [h.ne, h.le, Nat.succ_le_of_lt h, hsub]
     · simp
     · simp [h.ne', Nat.not_le.2 h, Nat.not_le.2 (Nat.lt_succ_of_lt h)]
 
@@ -235,15 +240,11 @@ theorem zget_step {past future rows : List (List (ℕ × α))} {i : ℕ}
     zget (future.headD [] :: past) future.tail (i + 1) k = rows.getD k [] := by
   rw [← h k, zget_eq, zget_eq]
   rcases lt_trichotomy k i with hk | rfl | hk
-  · rw [ite_eq_left (by omega), ite_eq_left hk, show i + 1 - 1 - k = (i - 1 - k) + 1 by omega,
-      List.getD_cons_succ]
-  · rw [ite_eq_left (by omega), ite_eq_right (lt_irrefl _), Nat.sub_self,
-      show k + 1 - 1 - k = 0 by omega, List.getD_cons_zero]
-    cases future <;> rfl
-  · rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-    obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_lt hk
-    rw [show i + m + 1 - (i + 1) = m by omega, show i + m + 1 - i = m + 1 by omega]
-    cases future <;> simp
+  · have hsub : i - k = i - 1 - k + 1 := by omega
+    simp [hk, Nat.lt_succ_of_lt hk, hsub]
+  · cases future <;> simp
+  · have hsub : k - i = k - (i + 1) + 1 := by omega
+    cases future <;> simp [Nat.not_lt.2 hk.le, Nat.not_lt.2 (Nat.succ_le_of_lt hk), hsub]
 
 /-! #### Products -/
 
@@ -319,17 +320,16 @@ theorem ofSparse_sparseMul [NonUnitalNonAssocSemiring α] {l m n : ℕ}
   ext i j
   rw [ofSparse_apply, sparseMul, getD_mulGo C B 0 [] C (zget_nil C) i, Matrix.mul_apply]
   simp only [ofSparse_apply]
-  have hflat : ∀ r : List (ℕ × α), sparseGet (r.flatMap fun e => sparseScale e.2 (C.getD e.1 []))
-      j = (r.map fun e => e.2 * sparseGet (C.getD e.1 []) j).sum := by
-    intro r
+  have hflat (r : List (ℕ × α)) :
+      sparseGet (r.flatMap fun e => sparseScale e.2 (C.getD e.1 [])) j =
+        (r.map fun e => e.2 * sparseGet (C.getD e.1 []) j).sum := by
     induction r with
     | nil => simp
     | cons e r ih =>
       simp only [List.flatMap_cons, sparseGet_append, sparseGet_sparseScale, List.map_cons,
         List.sum_cons, ih]
   rw [hflat, sum_map_eq_sum_fin (m := m) _ (fun k => sparseGet (C.getD k []) j)]
-  intro k hk
-  rw [List.getD_eq_default _ _ (by omega), sparseGet_nil]
+  exact fun k hk => by simp only [List.getD_eq_default _ _ (hC.trans hk), sparseGet_nil]
 
 /-! #### Transposes -/
 
@@ -464,10 +464,10 @@ theorem map_ofSparse_scaleSparse {m n s : ℕ} {rows : List (List (ℕ × ℚ))}
     (hs : ∀ e ∈ rows.flatten, e.2.den ∣ s) :
     (ofSparse m n (rows.map (scaleSparse s))).map ((↑) : ℤ → ℚ) = (s : ℚ) • ofSparse m n rows := by
   ext i j
-  simp only [map_apply, Matrix.smul_apply, smul_eq_mul, ofSparse_apply]
-  rw [show (rows.map (scaleSparse s)).getD i [] = scaleSparse s (rows.getD i []) from
-    List.getD_map _ [] _,
-    cast_sparseGet_scaleSparse fun e he => hs e (mem_flatten_of_mem_getD he)]
+  have hrow : (rows.map (scaleSparse s)).getD i [] = scaleSparse s (rows.getD i []) :=
+    List.getD_map _ [] _
+  simp only [map_apply, Matrix.smul_apply, smul_eq_mul, ofSparse_apply, hrow]
+  exact cast_sparseGet_scaleSparse (fun e he => hs e (mem_flatten_of_mem_getD he)) j
 
 theorem den_dvd_sparseDenLcm {rows : List (List (ℕ × ℚ))} :
     ∀ e ∈ rows.flatten, e.2.den ∣ sparseDenLcm rows :=
@@ -515,8 +515,7 @@ private theorem rowDot_replicate_append_both (f : ℕ) (u a : List ℤ) :
 
 theorem alignDot_eq (f : ℕ) (u : List ℤ) (g : ℕ) (a : List ℤ) :
     alignDot f u g a = rowDot (envRow (f, u)) (envRow (g, a)) := by
-  unfold alignDot envRow
-  dsimp only
+  dsimp only [alignDot, envRow]
   split_ifs with h
   · obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le h
     rw [List.replicate_add, List.append_assoc, rowDot_replicate_append_both,
@@ -563,8 +562,7 @@ theorem sparseGet_subRows :
       sparseGet_sparseMap neg_zero (fun a b => neg_add a b)]
     ring
   | r :: rs, s :: ss, i + 1, j, h => by
-    simp only [subRows, List.getD_cons_succ]
-    exact sparseGet_subRows rs ss i j (by simpa using h)
+    simpa only [subRows, List.getD_cons_succ] using sparseGet_subRows rs ss i j (by simpa using h)
 
 theorem length_subRows :
     ∀ (rows rem : List (List (ℕ × ℚ))), (subRows rows rem).length = rows.length
@@ -641,9 +639,7 @@ theorem diagDominant_of_ddGo {n : ℕ} {rows : List (List (ℕ × ℚ))} (h : dd
   simp only [ofSparse_apply, ← Fin.val_inj]
   rcases Nat.lt_or_ge i rows.length with hi | hi
   · have := ddGo_spec rows 0 h i hi
-    rw [zero_add, List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hi,
-      Option.getD_some] at this
-    rw [List.getD_eq_getElem _ _ hi]
+    rw [zero_add, List.getElem!_eq_getElem?_getD, ← List.getD_eq_getElem?_getD] at this
     exact (sum_abs_le_offAbs _ _).trans this
   · simp [List.getElem?_eq_none hi]
 
@@ -849,25 +845,23 @@ theorem eq_of_factorsLower {rows : List (List (ℕ × ℚ))}
   obtain ⟨-, hmlen, hrow⟩ := checkGo_spec [] c.lower c.diag rows hgo
   set D := List.zipWith rowData c.lower c.diag with hD
   have hDlen : D.length = n := by simp [hD, hlen, hdlen]
-  have hDget : ∀ k (hk : k < D.length),
+  have hDget (k : ℕ) (hk : k < D.length) :
       D[k] = rowData (c.lower.getD k (0, [])) (c.diag.getD k 0) := by
-    intro k hk
     simp only [hD, List.getElem_zipWith]
     rw [List.getD_eq_getElem _ _ (by omega), List.getD_eq_getElem _ _ (by omega)]
   set M := c.toLDLCert.L n * diagonal (c.toLDLCert.d n) * (c.toLDLCert.L n)ᵀ with hM
-  have hMapply : ∀ i j : Fin n, M i j =
+  have hMapply (i j : Fin n) : M i j =
       ∑ k : Fin n, (envRow (c.lower.getD i (0, []))).getD k 0 * c.diag.getD k 0 *
         (envRow (c.lower.getD j (0, []))).getD k 0 := by
-    intro i j
     rw [hM, Matrix.mul_apply]
     refine Finset.sum_congr rfl fun k _ => ?_
     rw [mul_diagonal, transpose_apply, c.L_apply' i k, c.L_apply' j k]
     simp [toLDLCert, LDLCert.d, ofList_apply]
-  have hshape' : ∀ k < n, (c.lower.getD k (0, [])).1 + (c.lower.getD k (0, [])).2.length =
-      k + 1 ∧ (c.lower.getD k (0, [])).2 ≠ [] := by
-    intro k hk
-    rw [List.getD_eq_getElem _ _ (by omega)]
-    simpa using envShape_spec hshape k (by omega)
+  have hshape' (k : ℕ) (hk : k < n) :
+      (c.lower.getD k (0, [])).1 + (c.lower.getD k (0, [])).2.length = k + 1 ∧
+        (c.lower.getD k (0, [])).2 ≠ [] := by
+    have hk' : k < c.lower.length := hlen.symm ▸ hk
+    simpa only [List.getD_eq_getElem _ _ hk', zero_add] using envShape_spec hshape k hk'
   -- the entries on and below the diagonal
   have hlow : ∀ i j : Fin n, j ≤ i → ofSparse n n rows i j = M i j := by
     intro i j hji
@@ -892,25 +886,20 @@ theorem eq_of_factorsLower {rows : List (List (ℕ × ℚ))}
       rw [hv, hMapply]
       refine (Finset.sum_eq_zero fun k _ => ?_).symm
       obtain ⟨hfj, -⟩ := hshape' j j.is_lt
-      have hL : (envRow (c.lower.getD j (0, []))).getD k 0 = 0 ∨ (envRow fr).getD k 0 = 0 := by
-        by_cases hk : fr.1 ≤ (k : ℕ)
-        · left
+      by_cases hk : fr.1 ≤ (k : ℕ)
+      · have h0 : (envRow (c.lower.getD j (0, []))).getD k 0 = 0 := by
           rw [getD_envRow]
           split_ifs
           · exact List.getD_eq_default _ _ (by omega)
           · rfl
-        · right
-          rw [getD_envRow]
-          exact ite_eq_right hk
-      rcases hL with h | h <;> rw [h] <;> ring
+        simp only [h0, mul_zero]
+      · rw [← hfr, getD_envRow, ite_eq_right hk, zero_mul, zero_mul]
     · -- on the envelope, the entry check
       set W := (D.take (i + 1)).drop fr.1 with hW
       have hWlen : W.length = fr.2.length := by simp [hW, hDlen]; omega
-      have hWget : ∀ q (hq : q < W.length), W[q] = rowData (c.lower.getD (fr.1 + q) (0, []))
+      have hWget (q : ℕ) (hq : q < W.length) : W[q] = rowData (c.lower.getD (fr.1 + q) (0, []))
           (c.diag.getD (fr.1 + q) 0) := by
-        intro q hq
-        simp only [hW, List.getElem_drop, List.getElem_take]
-        exact hDget _ _
+        simpa only [hW, List.getElem_drop, List.getElem_take] using hDget _ _
       set p := (j : ℕ) - fr.1 with hp
       have hpl : p < fr.2.length := by omega
       have hmem : (sparseGet (rows.getD i []) (fr.1 + p), W[p]'(by omega)) ∈
@@ -931,19 +920,15 @@ theorem eq_of_factorsLower {rows : List (List (ℕ × ℚ))}
           rfl)] at hq
       rw [ofSparse_apply, hMapply]
       have hS : ((denLcm (List.zipWith (· * ·) fr.2 (W.map (·.pivot))) *
-          denLcm (c.lower.getD j (0, [])).2 : ℕ) : ℚ) ≠ 0 := by
-        have := Nat.mul_pos (denLcm_pos (List.zipWith (· * ·) fr.2 (W.map (·.pivot))))
-          (denLcm_pos (c.lower.getD j (0, [])).2)
-        exact_mod_cast this.ne'
-      apply mul_right_cancel₀ hS
-      rw [hq, mul_comm]
+          denLcm (c.lower.getD j (0, [])).2 : ℕ) : ℚ) ≠ 0 :=
+        Nat.cast_ne_zero.2 (Nat.mul_pos (denLcm_pos _) (denLcm_pos _)).ne'
+      exact mul_right_cancel₀ hS (hq.trans (mul_comm _ _))
   ext i j
   rcases le_total j i with hji | hij
   · exact hlow i j hji
-  · have h₁ := congrFun (congrFun hsymm i) j
-    have h₂ := congrFun (congrFun c.toLDLCert.transpose_LDLt i) j
-    rw [transpose_apply] at h₁ h₂
-    exact h₁.symm.trans ((hlow j i hij).trans (hM ▸ h₂))
+  · have h₁ : ofSparse n n rows j i = ofSparse n n rows i j := congrFun (congrFun hsymm i) j
+    have h₂ : M j i = M i j := congrFun (congrFun c.toLDLCert.transpose_LDLt i) j
+    exact h₁.symm.trans ((hlow j i hij).trans h₂)
 
 /-- The shape facts recorded by an accepted `factorsWith`. -/
 private theorem shape_of_factorsWith {rows : List (List (ℕ × ℚ))}
@@ -966,9 +951,8 @@ theorem eq_add_of_factorsWith {rows : List (List (ℕ × ℚ))} (hlen : rows.len
       sparseGet_subRows rows c.rem i j (by omega)]
   have hRs : (ofSparse n n c.rem)ᵀ = ofSparse n n c.rem :=
     (ofSparse_eq_transpose_of_isTransposeOf hR).symm
-  have := c.eq_of_factorsLower (by rw [hsub, transpose_sub, hsymm, hRs]) hf
-  rw [hsub] at this
-  exact sub_eq_iff_eq_add.1 this
+  exact sub_eq_iff_eq_add.1
+    (hsub ▸ c.eq_of_factorsLower (by rw [hsub, transpose_sub, hsymm, hRs]) hf)
 
 /-- The remainder of an accepted `factorsWith` is positive semidefinite over `ℝ`. -/
 theorem posSemidef_rem {rows : List (List (ℕ × ℚ))} (h : c.factorsWith n rows = true) :
@@ -999,11 +983,7 @@ theorem posSemidef_of_factorsWith {rows : List (List (ℕ × ℚ))} (hlen : rows
     (hd : c.diag.all (0 ≤ ·) = true) : ((ofSparse n n rows).map ((↑) : ℚ → ℝ)).PosSemidef := by
   obtain ⟨hl, hdl, hu⟩ := c.shape_of_factorsWith h
   rw [c.eq_add_of_factorsWith hlen hsymm h, Matrix.map_add _ Rat.cast_add]
-  refine PosSemidef.add ?_ (c.posSemidef_rem h)
-  obtain ⟨hmem, L, hL, h1, hM⟩ := c.toLDLCert.map_eq_of_eq hl hdl hu rfl
-  rw [hM, posSemidef_mul_diagonal_mul_conjTranspose_iff hL h1]
-  simp only [List.all_eq_true, decide_eq_true_eq] at hd
-  exact fun i => by exact_mod_cast hd _ (hmem i)
+  exact (c.toLDLCert.posSemidef_of_eq hl hdl hu hd rfl).add (c.posSemidef_rem h)
 
 private theorem symm_of_factors {rows : List (List (ℕ × ℚ))} (h : c.factors n rows = true) :
     rows.length = n ∧ (ofSparse n n rows)ᵀ = ofSparse n n rows ∧ c.factorsWith n rows = true := by
@@ -1063,15 +1043,16 @@ theorem ofSparse_sparseResidual {n : ℕ} {A At P : List (List (ℕ × ℚ))} (h
     (hAtl : At.length = n) (hPl : P.length = n) (hT : isTransposeOf A At = true) :
     ofSparse n n (sparseResidual A At P) =
       -((ofSparse n n A)ᵀ * ofSparse n n P + ofSparse n n P * ofSparse n n A) := by
-  have hσ : ((sparseLyapunovScale A At P : ℕ) : ℚ) ≠ 0 := by
-    have := Nat.mul_pos (denLcm_pos ((A ++ At).flatten.map (·.2)))
-      (denLcm_pos (P.flatten.map (·.2)))
-    exact_mod_cast this.ne'
+  have hσ : ((sparseLyapunovScale A At P : ℕ) : ℚ) ≠ 0 :=
+    Nat.cast_ne_zero.2 (Nat.mul_pos (denLcm_pos _) (denLcm_pos _)).ne'
   ext i j
-  rw [ofSparse_apply, sparseResidual, show ∀ f : ℤ → ℚ, ((sparseScaledResidual A At P).map
-    (sparseMap f)).getD i [] = sparseMap f ((sparseScaledResidual A At P).getD i []) from
-    fun _ => List.getD_map _ [] _,
+  have hrow : ((sparseScaledResidual A At P).map
+      (sparseMap fun z : ℤ => (z : ℚ) / sparseLyapunovScale A At P)).getD i [] =
+      sparseMap (fun z : ℤ => (z : ℚ) / sparseLyapunovScale A At P)
+        ((sparseScaledResidual A At P).getD i []) := List.getD_map _ [] _
+  rw [ofSparse_apply, sparseResidual, hrow,
     sparseGet_sparseMap (by simp) (fun a b => by push_cast; ring), sparseScaledResidual]
+  dsimp only
   set sA := sparseDenLcm (A ++ At)
   set sP := sparseDenLcm P
   set hA := A.map (scaleSparse sA)
@@ -1084,9 +1065,9 @@ theorem ofSparse_sparseResidual {n : ℕ} {A At P : List (List (ℕ × ℚ))} (h
     sparseGet_append, ← List.getD_eq_getElem _ [] (by omega),
     ← List.getD_eq_getElem _ [] (by omega)]
   have hdA : ∀ e ∈ A.flatten, e.2.den ∣ sA := fun e he =>
-    den_dvd_sparseDenLcm e (by simp only [List.flatten_append, List.mem_append]; exact .inl he)
+    den_dvd_sparseDenLcm e (List.flatten_append.symm ▸ List.mem_append_left _ he)
   have hdAt : ∀ e ∈ At.flatten, e.2.den ∣ sA := fun e he =>
-    den_dvd_sparseDenLcm e (by simp only [List.flatten_append, List.mem_append]; exact .inr he)
+    den_dvd_sparseDenLcm e (List.flatten_append.symm ▸ List.mem_append_right _ he)
   have hX := Matrix.map_mul_intCast (α := ℚ) (ofSparse n n hAt) (ofSparse n n hP)
   have hY := Matrix.map_mul_intCast (α := ℚ) (ofSparse n n hP) (ofSparse n n hA)
   rw [← ofSparse_sparseMul _ _ (by simp [hP, hPl]), map_ofSparse_scaleSparse hdAt,
@@ -1104,6 +1085,55 @@ theorem ofSparse_sparseResidual {n : ℕ} {A At P : List (List (ℕ × ℚ))} (h
   field_simp
   simp only [sparseLyapunovScale, Nat.cast_mul]
   ring
+
+namespace EnvLDLCert
+
+variable {c : EnvLDLCert} {n : ℕ} {A At P : List (List (ℕ × ℚ))}
+
+/-- The common step of the sparse residual checks: for a symmetric `P`, the recomputed residual
+has `n` rows, is symmetric, and reads over `ℝ` as `-(Aᵀ * P + P * A)`. -/
+private theorem sparseResidual_spec (hAl : A.length = n) (hAtl : At.length = n)
+    (hPl : P.length = n) (hT : isTransposeOf A At = true)
+    (hPs : (ofSparse n n P)ᵀ = ofSparse n n P) :
+    (sparseResidual A At P).length = n ∧
+      (ofSparse n n (sparseResidual A At P))ᵀ = ofSparse n n (sparseResidual A At P) ∧
+      (ofSparse n n (sparseResidual A At P)).map ((↑) : ℚ → ℝ) =
+        -(((ofSparse n n A).map ((↑) : ℚ → ℝ))ᵀ * (ofSparse n n P).map ((↑) : ℚ → ℝ) +
+          (ofSparse n n P).map ((↑) : ℚ → ℝ) * (ofSparse n n A).map ((↑) : ℚ → ℝ)) := by
+  have hR := ofSparse_sparseResidual hAl hAtl hPl hT
+  refine ⟨by simp [sparseResidual, sparseScaledResidual, length_sparseMul, hAtl, hPl], ?_, ?_⟩
+  · rw [hR, transpose_neg, transpose_add, transpose_mul, transpose_mul, transpose_transpose,
+      hPs, add_comm]
+  · rw [hR, Matrix.map_neg _ Rat.cast_neg, Matrix.map_add _ Rat.cast_add,
+      Matrix.map_mul_ratCast, Matrix.map_mul_ratCast, transpose_map]
+
+/-- **Sparse residual soundness for `≻ 0`.** For a symmetric `P` and `At` the transpose of `A`,
+an accepted `factorsWith` on `sparseResidual A At P` with positive pivots proves
+`-(Aᵀ * P + P * A) ≻ 0` over `ℝ`. -/
+theorem posDef_of_factorsSparseResidual (hAl : A.length = n) (hAtl : At.length = n)
+    (hPl : P.length = n) (hT : isTransposeOf A At = true)
+    (hPs : (ofSparse n n P)ᵀ = ofSparse n n P) (h : c.factorsWith n (sparseResidual A At P) = true)
+    (hd : c.diag.all (0 < ·) = true) :
+    (-(((ofSparse n n A).map ((↑) : ℚ → ℝ))ᵀ * (ofSparse n n P).map ((↑) : ℚ → ℝ) +
+      (ofSparse n n P).map ((↑) : ℚ → ℝ) * (ofSparse n n A).map ((↑) : ℚ → ℝ))).PosDef := by
+  obtain ⟨hlen, hsymm, hR⟩ := sparseResidual_spec hAl hAtl hPl hT hPs
+  rw [← hR]
+  exact c.posDef_of_factorsWith hlen hsymm h hd
+
+/-- **Sparse residual soundness for `⪰ 0`.** For a symmetric `P` and `At` the transpose of `A`,
+an accepted `factorsWith` on `sparseResidual A At P` with nonnegative pivots proves
+`-(Aᵀ * P + P * A) ⪰ 0` over `ℝ`. -/
+theorem posSemidef_of_factorsSparseResidual (hAl : A.length = n) (hAtl : At.length = n)
+    (hPl : P.length = n) (hT : isTransposeOf A At = true)
+    (hPs : (ofSparse n n P)ᵀ = ofSparse n n P) (h : c.factorsWith n (sparseResidual A At P) = true)
+    (hd : c.diag.all (0 ≤ ·) = true) :
+    (-(((ofSparse n n A).map ((↑) : ℚ → ℝ))ᵀ * (ofSparse n n P).map ((↑) : ℚ → ℝ) +
+      (ofSparse n n P).map ((↑) : ℚ → ℝ) * (ofSparse n n A).map ((↑) : ℚ → ℝ))).PosSemidef := by
+  obtain ⟨hlen, hsymm, hR⟩ := sparseResidual_spec hAl hAtl hPl hT hPs
+  rw [← hR]
+  exact c.posSemidef_of_factorsWith hlen hsymm h hd
+
+end EnvLDLCert
 
 /-- Witnesses for a sparse quadratic Lyapunov certificate for `ẋ = A x`: the rows of `Aᵀ`, and
 envelope certificates for `P ≻ 0` and `-(Aᵀ * P + P * A) ≻ 0`. -/
@@ -1135,22 +1165,144 @@ theorem posDef_of_check {c : SparseLyapunovCert} {n : ℕ} {A P : List (List (�
   simp only [check, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨hA, hAt⟩, hT⟩, hP⟩, hQ⟩, hd⟩ := h
   refine ⟨c.P.posDef_of_checkPosDef hP, ?_⟩
-  have hPc := hP
-  simp only [EnvLDLCert.checkPosDef, EnvLDLCert.factors, Bool.and_eq_true] at hPc
-  have hPs := ofSparse_eq_transpose_of_isTransposeOf (m := n) (n := n) hPc.1.1.2
-  have hR := ofSparse_sparseResidual (length_of_isSparseShape hA) (length_of_isSparseShape hAt)
-    (length_of_isSparseShape hPc.1.1.1) hT
-  have hlen : (sparseResidual A c.At P).length = n := by
-    simp [sparseResidual, sparseScaledResidual, length_sparseMul, length_of_isSparseShape hAt,
-      length_of_isSparseShape hPc.1.1.1]
-  have hsymm : (ofSparse n n (sparseResidual A c.At P))ᵀ =
-      ofSparse n n (sparseResidual A c.At P) := by
-    rw [hR, transpose_neg, transpose_add, transpose_mul, transpose_mul, transpose_transpose,
-      ← hPs, add_comm]
-  have := c.Q.posDef_of_factorsWith hlen hsymm hQ hd
-  rwa [hR, Matrix.map_neg _ Rat.cast_neg, Matrix.map_add _ Rat.cast_add,
-    Matrix.map_mul_ratCast, Matrix.map_mul_ratCast, transpose_map] at this
+  simp only [EnvLDLCert.checkPosDef, EnvLDLCert.factors, Bool.and_eq_true] at hP
+  exact c.Q.posDef_of_factorsSparseResidual (length_of_isSparseShape hA)
+    (length_of_isSparseShape hAt) (length_of_isSparseShape hP.1.1.1) hT
+    (ofSparse_eq_transpose_of_isTransposeOf (m := n) (n := n) hP.1.1.2).symm hQ hd
 
 end SparseLyapunovCert
+
+/-! ### Sparse instability certificates -/
+
+/-- Rows `k, k + 1, …` of `A - ε • 1`: the entry `(k + i, -ε)` appended to row `i` of `rs`. -/
+@[expose] def sparseShiftGo (ε : ℚ) : ℕ → List (List (ℕ × ℚ)) → List (List (ℕ × ℚ))
+  | _, [] => []
+  | k, r :: rs => (r ++ [(k, -ε)]) :: sparseShiftGo ε (k + 1) rs
+
+/-- The sparse rows of `A - ε • 1`. -/
+@[expose] def sparseShift (ε : ℚ) (A : List (List (ℕ × ℚ))) : List (List (ℕ × ℚ)) :=
+  sparseShiftGo ε 0 A
+
+private theorem sparseShiftGo_spec (ε : ℚ) :
+    ∀ (rs : List (List (ℕ × ℚ))) (k : ℕ), (sparseShiftGo ε k rs).length = rs.length ∧
+      ∀ i < rs.length, (sparseShiftGo ε k rs).getD i [] = rs.getD i [] ++ [(k + i, -ε)]
+  | [], _ => ⟨rfl, fun _ h => absurd h (Nat.not_lt_zero _)⟩
+  | r :: rs, k => by
+    obtain ⟨hl, hg⟩ := sparseShiftGo_spec ε rs (k + 1)
+    refine ⟨by simp [sparseShiftGo, hl], fun i hi => ?_⟩
+    cases i with
+    | zero => simp [sparseShiftGo]
+    | succ i =>
+      simp only [sparseShiftGo, List.getD_cons_succ]
+      rw [hg i (by simpa using hi)]
+      simp [Nat.add_assoc, Nat.add_comm 1 i]
+
+theorem length_sparseShift (ε : ℚ) (A : List (List (ℕ × ℚ))) :
+    (sparseShift ε A).length = A.length :=
+  (sparseShiftGo_spec ε A 0).1
+
+/-- `sparseShift` computes `A - ε • 1` for `n` rows. -/
+theorem ofSparse_sparseShift {n : ℕ} (ε : ℚ) {A : List (List (ℕ × ℚ))} (hA : A.length = n) :
+    ofSparse n n (sparseShift ε A) = ofSparse n n A - ε • 1 := by
+  ext i j
+  rw [ofSparse_apply, sparseShift, (sparseShiftGo_spec ε A 0).2 i (hA ▸ i.is_lt),
+    sparseGet_append, Matrix.sub_apply, ofSparse_apply, sparseGet_cons, sparseGet_nil]
+  rcases eq_or_ne i j with rfl | hij
+  · simp [sub_eq_add_neg]
+  · have h : (i : ℕ) ≠ j := fun e => hij (Fin.ext e)
+    simp [h, one_apply_ne hij]
+
+/-- The sum `∑ (j, p) ∈ r, p * x j` of a sparse row against a dense vector. -/
+@[expose] def sparseDotDense : List (ℕ × ℚ) → List ℚ → ℚ
+  | [], _ => 0
+  | e :: r, x => e.2 * x.getD e.1 0 + sparseDotDense r x
+
+private theorem sum_sparseGet_singleton {n : ℕ} {x : List ℚ} (hx : x.length ≤ n) (e : ℕ × ℚ) :
+    ∑ j : Fin n, sparseGet [e] j * x.getD j 0 = e.2 * x.getD e.1 0 := by
+  rcases lt_or_ge e.1 n with h | h
+  · rw [Finset.sum_eq_single ⟨e.1, h⟩ (fun j _ hj => ?_) (fun h' => absurd (Finset.mem_univ _) h')]
+    · simp [sparseGet_cons]
+    · have : e.1 ≠ j := fun hj' => hj (Fin.ext hj'.symm)
+      simp [sparseGet_cons, this]
+  · rw [List.getD_eq_default _ _ (by omega), mul_zero]
+    refine Finset.sum_eq_zero fun j _ => ?_
+    have : e.1 ≠ j := by have := j.is_lt; omega
+    simp [sparseGet_cons, this]
+
+/-- `sparseDotDense` is the dot product with the vector padded by zeros, when `x` has at most `n`
+entries. -/
+theorem sparseDotDense_eq {n : ℕ} {x : List ℚ} (hx : x.length ≤ n) :
+    ∀ r : List (ℕ × ℚ), sparseDotDense r x = ∑ j : Fin n, sparseGet r j * x.getD j 0
+  | [] => by simp [sparseDotDense]
+  | e :: r => by
+    rw [sparseDotDense, sparseDotDense_eq hx r, ← sum_sparseGet_singleton hx e,
+      ← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun j _ => ?_
+    rw [show e :: r = [e] ++ r from rfl, sparseGet_append, add_mul]
+
+/-- The quadratic form `xᵀ P x` of the sparse rows `P` at the dense vector `x`. -/
+@[expose] def sparseQuadForm (P : List (List (ℕ × ℚ))) (x : List ℚ) : ℚ :=
+  rowDot x (P.map fun r => sparseDotDense r x)
+
+/-- `sparseQuadForm` computes `x ⬝ᵥ P *ᵥ x` when `x` has exactly `n` entries. -/
+theorem sparseQuadForm_eq {n : ℕ} (P : List (List (ℕ × ℚ))) {x : List ℚ} (hx : x.length = n) :
+    sparseQuadForm P x = ofList n x ⬝ᵥ ofSparse n n P *ᵥ ofList n x := by
+  rw [sparseQuadForm, rowDot_eq_sum _ hx.le]
+  refine Finset.sum_congr rfl fun k _ => ?_
+  rw [ofList_apply]
+  congr 1
+  have hrow : (P.map fun r => sparseDotDense r x).getD k 0 = sparseDotDense (P.getD k []) x := by
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_map]
+    cases P[(k : ℕ)]? <;> simp [sparseDotDense]
+  rw [hrow, sparseDotDense_eq hx.le, mulVec, dotProduct]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  rw [ofSparse_apply, ofList_apply]
+
+/-- A sparse instability certificate for `ẋ = A x` with the symmetric sparse matrix `P`, which
+need not be definite: a rational rate `ε` of either sign, a dense initial vector `x₀` with
+`x₀ᵀ P x₀ < 0`, the sparse rows of `(A - ε • 1)ᵀ`, and an envelope certificate for
+`-((A - ε • 1)ᵀ * P + P * (A - ε • 1)) ⪰ 0`. It is the sparse form of `InstabilityCert`. -/
+structure SparseInstabilityCert where
+  /-- The certified rate `ε`. -/
+  rate : ℚ
+  /-- An initial vector of negative energy `x₀ᵀ P x₀ < 0`, as a dense list. -/
+  x₀ : List ℚ
+  /-- The sparse rows of `(A - ε • 1)ᵀ`, checked against `A`. -/
+  At : List (List (ℕ × ℚ))
+  /-- An envelope certificate for `-((A - ε • 1)ᵀ * P + P * (A - ε • 1))`, with `d ≥ 0`. -/
+  Q : EnvLDLCert
+
+namespace SparseInstabilityCert
+
+/-- Whether `c` certifies, for the sparse `n × n` matrices `A` and `P`, that `P` is symmetric,
+`c.x₀ ⬝ᵥ P *ᵥ c.x₀ < 0` and `-((A - ε • 1)ᵀ * P + P * (A - ε • 1)) ⪰ 0` for `ε = c.rate`. The
+residual is recomputed by `sparseResidual` from `sparseShift ε A`, `c.At` and `P`, and checked
+by `EnvLDLCert.factorsWith`, as in `SparseLyapunovCert.check`. -/
+@[expose] def check (c : SparseInstabilityCert) (n : ℕ) (A P : List (List (ℕ × ℚ))) : Bool :=
+  isSparseShape n n A && isSparseShape n n P && isSparseShape n n c.At && isTransposeOf P P &&
+    c.x₀.length == n && decide (sparseQuadForm P c.x₀ < 0) &&
+    isTransposeOf (sparseShift c.rate A) c.At &&
+    c.Q.factorsWith n (sparseResidual (sparseShift c.rate A) c.At P) && c.Q.diag.all (0 ≤ ·)
+
+/-- **Soundness.** An accepted sparse instability certificate proves, over `ℝ`, the hypotheses
+of `InstabilityCert.sound_of_check` for the matrices `ofSparse n n A` and `ofSparse n n P`. -/
+theorem sound_of_check {c : SparseInstabilityCert} {n : ℕ} {A P : List (List (ℕ × ℚ))}
+    (h : c.check n A P = true) :
+    (fun i => ((ofList n c.x₀ i : ℚ) : ℝ)) ⬝ᵥ (ofSparse n n P).map ((↑) : ℚ → ℝ) *ᵥ
+        (fun i => ((ofList n c.x₀ i : ℚ) : ℝ)) < 0 ∧
+    (-((((ofSparse n n A).map ((↑) : ℚ → ℝ)) - (c.rate : ℝ) • 1)ᵀ *
+        (ofSparse n n P).map ((↑) : ℚ → ℝ) +
+      (ofSparse n n P).map ((↑) : ℚ → ℝ) *
+        (((ofSparse n n A).map ((↑) : ℚ → ℝ)) - (c.rate : ℝ) • 1))).PosSemidef := by
+  simp only [check, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hA, hP⟩, hAt⟩, hPs⟩, hx⟩, hq⟩, hT⟩, hQ⟩, hd⟩ := h
+  have hAl := length_of_isSparseShape hA
+  refine ⟨dotProduct_mulVec_ratCast_neg (by rwa [sparseQuadForm_eq P hx] at hq), ?_⟩
+  rw [← map_ratCast_sub_smul_one, ← ofSparse_sparseShift _ hAl]
+  exact c.Q.posSemidef_of_factorsSparseResidual ((length_sparseShift _ _).trans hAl)
+    (length_of_isSparseShape hAt) (length_of_isSparseShape hP) hT
+    (ofSparse_eq_transpose_of_isTransposeOf (m := n) (n := n) hPs).symm hQ hd
+
+end SparseInstabilityCert
 
 end Cslib.LinearAlgebra

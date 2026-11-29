@@ -18,6 +18,7 @@ import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Frame
 import CslibFrontier.Computability.WordRAM.SymbolicExec.MemFrame
 import CslibFrontier.Probability.PMF.Expect
+import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UpdateSimp
 import CslibFrontier.Tactic.WramOmega
@@ -278,8 +279,7 @@ theorem two_mul_rawStrideHash_add_one_lt {c_exp U n_max : ℕ} (θ : Seed c_exp 
     2 * (rawStrideHash θ u).val + 1 < numBuckets n_max := by
   have := (rawStrideHash θ u).isLt
   have : 2 * 2 ^ (bucketBits n_max - 1) = numBuckets n_max := by
-    dsimp only [numBuckets]
-    rw [← pow_succ', Nat.sub_add_cancel (bucketBits_pos n_max)]
+    rw [numBuckets, ← pow_succ', Nat.sub_add_cancel (bucketBits_pos n_max)]
   omega
 
 /-- Odd probe stride `2 * (rawStrideHash θ u).val + 1 ∈ Fin (numBuckets n_max)`. -/
@@ -321,10 +321,8 @@ private theorem val_probePerm_succ {c_exp U n_max : ℕ} (θ : Seed c_exp n_max)
     (probePerm θ u ⟨i + 1, hi⟩).val =
       ((probePerm θ u ⟨i, by omega⟩).val + (strideHash θ u).val) &&&
         (numBuckets n_max - 1) := by
-  change (probePerm θ u ⟨i + 1, hi⟩).val =
-    ((probePerm θ u ⟨i, by omega⟩).val + (strideHash θ u).val) &&&
-      (2 ^ bucketBits n_max - 1)
-  rw [Nat.and_two_pow_sub_one_eq_mod, val_probePerm, val_probePerm]
+  have hm : numBuckets n_max - 1 = 2 ^ bucketBits n_max - 1 := rfl
+  rw [hm, Nat.and_two_pow_sub_one_eq_mod, val_probePerm, val_probePerm]
   simp [numBuckets, Nat.add_mul, one_mul, Nat.add_assoc]
 
 /-! ## Section 2: Concrete Slot Extraction and Representation Invariant -/
@@ -538,8 +536,7 @@ theorem allocSpan_execWithin {w base c_exp n_max : ℕ} {x : Data 16}
       x₁.mem = x.mem ∧
       x₁.regs regBase = base ∧
       x₁.regs regV = base + space c_exp n_max := by
-  unfold allocSpan
-  wram_exec [hfr]
+  wram_exec [allocSpan, hfr]
   wram_simp
 
 private theorem fits_of_space {w base c_exp n_max : ℕ} (hS : Fits w (base + space c_exp n_max)) :
@@ -811,8 +808,7 @@ private theorem probeCheckCode_execWithin {w base c_exp U n_max : ℕ} {d : Data
   have hused := (hwf slot).1
   have haddr : base + slotOffset c_exp n_max + slot.val + numBuckets n_max =
       base + slotOffset c_exp n_max + numBuckets n_max + slot.val := by omega
-  unfold probeCheckCode
-  wram_exec [hsbase, hslot, hm, hzero, hu, haddr]
+  wram_exec [probeCheckCode, hsbase, hslot, hm, hzero, hu, haddr]
   all_goals
     refine ⟨?_, ?_, fun r hr₁ hr₂ => ?_⟩
     all_goals wram_simp [mem_otherOccupiedSlots_extractSlots_iff hwf]
@@ -874,9 +870,8 @@ private theorem probeLoop_execWithin_aux {w base c_exp U n_max : ℕ} (θ : Seed
     have := (probePerm θ u ⟨i + 1, hi1_lt⟩).isLt
     have := (strideHash θ u).isLt
     refine WP.exists_execWithin (WP.loop_iter hc ?_)
-    unfold probeStepCode
     wram_exec (disch := first | fits | layout_omega)
-      [hslot, hstride, hmask, ← val_probePerm_succ θ u hi1_lt]
+      [probeStepCode, hslot, hstride, hmask, ← val_probePerm_succ θ u hi1_lt]
     wram_call (probeCheckCode_execWithin hS (by wram_simp [hmem]; exact hwf) u
       (probePerm θ u ⟨i + 1, hi1_lt⟩) (by wram_simp [hsbase]) (by wram_simp)
       (by wram_simp [hm]) (by wram_simp [hzero]) (by wram_simp [hu]))
@@ -1085,12 +1080,11 @@ private theorem slotArrayWF_insertSlotMem {base c_exp U n_max : ℕ} {mem : ℕ 
     (hwf : SlotArrayWF base c_exp U n_max mem) (slot : Fin (numBuckets n_max))
     (u : Fin U) (v : ℕ) :
     SlotArrayWF base c_exp U n_max (insertSlotMem base c_exp n_max mem slot u.val v) := fun j => by
-  by_cases hjs : j = slot
-  · subst hjs
-    have ⟨h0, h1, _⟩ := insertSlotMem_self (base := base) (c_exp := c_exp) (mem := mem)
+  rcases eq_or_ne j slot with rfl | hjs
+  · obtain ⟨h0, h1, _⟩ := insertSlotMem_self (base := base) (c_exp := c_exp) (mem := mem)
       (slot := j) (u := u.val) (v := v)
-    exact ⟨.inr h0, fun _ => by rw [h1]; exact u.isLt⟩
-  · have ⟨h0, h1, _⟩ := insertSlotMem_eq_self_of_ne (base := base) (c_exp := c_exp) (mem := mem)
+    exact ⟨.inr h0, fun _ => h1.trans_lt u.isLt⟩
+  · obtain ⟨h0, h1, _⟩ := insertSlotMem_eq_self_of_ne (base := base) (c_exp := c_exp) (mem := mem)
       (u := u.val) (v := v) hjs
     simpa only [SlotArrayWF, h0, h1] using hwf j
 
@@ -1144,11 +1138,9 @@ private theorem finishInsertCode_execWithin {w base c_exp U V n_max : ℕ} {θ :
       base + slotOffset c_exp n_max + numBuckets n_max + slot.val := by omega
   have ha2 : base + slotOffset c_exp n_max + numBuckets n_max + slot.val + numBuckets n_max =
       base + slotOffset c_exp n_max + 2 * numBuckets n_max + slot.val := by omega
-  have hst : DoubleTabulation.space (numChars c_exp) (tupleLen c_exp) (charBits n_max) =
-      singleTabSpace c_exp n_max := rfl
   refine WP.exists_execWithin ?_
-  unfold finishInsertCode
-  wram_exec (disch := first | fits | layout_omega) [hsbase, hslot, hm, hu, hv, ha1, ha2]
+  wram_exec (disch := first | fits | layout_omega) [finishInsertCode,
+    hsbase, hslot, hm, hu, hv, ha1, ha2]
   have hmem_eq : ((((((((d.set regAddr (base + slotOffset c_exp n_max + slot.val)).set regCond 1
       ).write (base + slotOffset c_exp n_max + slot.val) 1).set regAddr
       (base + slotOffset c_exp n_max + numBuckets n_max + slot.val)).write
@@ -1160,21 +1152,23 @@ private theorem finishInsertCode_execWithin {w base c_exp U V n_max : ℕ} {θ :
   have hbelow : ∀ a < base + slotOffset c_exp n_max,
       insertSlotMem base c_exp n_max x.mem slot u.val v a = x.mem a :=
     fun a h => by update_simp [insertSlotMem]
-  refine ⟨by wram_simp [hbase], by wram_simp, ?_, ?_, ?_, ?_,
+  rw [hmem_eq]
+  refine ⟨by wram_simp [hbase],
+    by wram_simp,
+    hrep.primary_rep.congr_mem fun a _ h =>
+      hbelow a (by dsimp only [slotOffset, singleTabSpace] at h ⊢; omega),
+    hrep.stride_rep.congr_mem fun a _ h =>
+      hbelow a (by dsimp only [slotOffset, singleTabSpace] at h ⊢; omega),
+    slotArrayWF_insertSlotMem hrep.slot_wf slot u v, ?_,
     Dictionary.card_dom_step_le_of_valid (V := V) hrep.dom_le (o := .insert u v) hvalid,
     Dictionary.valuesBounded_step_of_valid (n_max := n_max) hrep.vals_bounded
-      (o := .insert u v) hvalid, ?_⟩
-  · rw [hmem_eq]; exact hrep.primary_rep.congr_mem fun a _ h =>
-      hbelow a (by rw [hst] at h; wram_omega)
-  · rw [hmem_eq]; exact hrep.stride_rep.congr_mem fun a _ h =>
-      hbelow a (by rw [hst] at h; wram_omega)
-  · rw [hmem_eq]; exact slotArrayWF_insertSlotMem hrep.slot_wf slot u v
-  · rw [hmem_eq, extractSlots_insertSlotMem hrep.slot_wf slot u v,
-      ← tableInsert_eq_update_targetSlot (numBuckets_pos n_max) (probePerm θ) _ u v hO]
-    exact hrep.table_rep.tableInsert (numBuckets_pos n_max) u v hO
-  · rw [hmem_eq]; exact Modifies.block_iff.mpr fun a ha => by
+      (o := .insert u v) hvalid,
+    Modifies.block_iff.mpr fun a ha => by
       dsimp only [space] at ha
-      update_simp [insertSlotMem]
+      update_simp [insertSlotMem]⟩
+  rw [extractSlots_insertSlotMem hrep.slot_wf slot u v,
+    ← tableInsert_eq_update_targetSlot (numBuckets_pos n_max) (probePerm θ) _ u v hO]
+  exact hrep.table_rep.tableInsert (numBuckets_pos n_max) u v hO
 
 /-- Complete operation body `opCode c_exp n_max` for both `query` and `insert`. -/
 def opCode (c_exp n_max : ℕ) : Code .exact 16 :=
@@ -1448,12 +1442,8 @@ private theorem expect_probeLinear_le {α : Type*} {c_exp : ℕ} (μ : PMF α)
     (f : α → ℕ) (B : ℝ≥0∞) (hB : (∑' a, μ a * (f a : ℝ≥0∞)) ≤ B) :
     (∑' a, μ a * ((13 * f a + hashEvalSteps c_exp + 8 : ℕ) : ℝ≥0∞)) ≤
       13 * B + (hashEvalSteps c_exp + 8 : ℝ≥0∞) := by
-  have hterm (a : α) :
-      μ a * ((13 * f a + hashEvalSteps c_exp + 8 : ℕ) : ℝ≥0∞) =
-        13 * (μ a * (f a : ℝ≥0∞)) + μ a * (hashEvalSteps c_exp + 8 : ℝ≥0∞) := by
-    push_cast; ring
-  simp_rw [hterm]
-  rw [tsum_add, ENNReal.tsum_mul_left, ENNReal.tsum_mul_right, μ.tsum_coe, one_mul]
+  simp only [Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat, add_assoc]
+  rw [Cslib.Probability.PMF.tsum_mul_affine]
   gcongr
 
 private theorem tsum_probeCount_le {α : Type*} {c_exp U n_max : ℕ}
@@ -1475,15 +1465,11 @@ private theorem tsum_probeCount_le {α : Type*} {c_exp U n_max : ℕ}
   have hrep_max : ∀ θ : Seed c_exp n_max,
       DoubleHashing.OrderedTableRep (probePerm θ) s (T_max θ) :=
     fun θ => orderedTableRep_maxOrderedTable (probePerm θ) s hdom u
-  have hpt : ∀ p, ν p * (T_probe p : ℝ≥0∞) ≤
-      ν p * (probeCount (T_max p.1) u (probePerm p.1 u) : ℝ≥0∞) := fun p => by
-    by_cases hp : p ∈ ν.support
-    · obtain ⟨_, T, hrep_T, hle⟩ := hT p hp
-      exact mul_le_mul_of_nonneg_left
-        (Nat.cast_le.mpr (hle.trans (probeCount_le_maxOrderedTable _ hdom u hrep_T))) zero_le
-    · simp [(PMF.apply_eq_zero_iff _ _).mpr hp]
   calc (∑' p, ν p * (T_probe p : ℝ≥0∞))
-      ≤ ∑' p, ν p * (probeCount (T_max p.1) u (probePerm p.1 u) : ℝ≥0∞) := tsum_le_tsum hpt
+      ≤ ∑' p, ν p * (probeCount (T_max p.1) u (probePerm p.1 u) : ℝ≥0∞) := by
+        refine Cslib.Probability.PMF.tsum_mul_mono_support ν fun p hp => ?_
+        obtain ⟨_, T, hrep_T, hle⟩ := hT p hp
+        exact Nat.cast_le.mpr (hle.trans (probeCount_le_maxOrderedTable _ hdom u hrep_T))
     _ = ∑' θ, (ν.map Prod.fst) θ * (probeCount (T_max θ) u (probePerm θ u) : ℝ≥0∞) :=
         (Cslib.Probability.PMF.tsum_map_mul ν Prod.fst
           (fun θ => (probeCount (T_max θ) u (probePerm θ u) : ℝ≥0∞))).symm

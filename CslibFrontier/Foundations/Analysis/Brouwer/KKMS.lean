@@ -41,7 +41,7 @@ The proof proceeds by fixed-point and hyperplane-separation arguments: if no sim
 to a balanced intersection, Farkas' lemma (`Matrix.not_exists_nonneg_mulVec_eq_iff`) produces a
 separating direction at each point, a distance-based continuous partition of unity on the compact
 simplex pastes these directions into a continuous vector field, and Brouwer's fixed-point theorem
-(`Cslib.Brouwer.exists_isFixedPt_pi_simplex`) applied to a Nash-style map yields a contradiction.
+(`Cslib.Brouwer.exists_isFixedPt_simplex`) applied to a Nash-style map yields a contradiction.
 The classical KKM lemma (`Cslib.Brouwer.exists_mem_iInter_of_kkmCover`) follows immediately by
 restricting the cover to singleton coalitions.
 
@@ -102,14 +102,13 @@ private theorem exists_strictSep_of_not_balanced {A : Type*} [Fintype A] [Decida
     nlinarith [hy'_le S hS]
 
 private theorem isCompact_simplex {A : Type*} [Fintype A] :
-    IsCompact {q : A → ℝ | (∀ i, 0 ≤ q i) ∧ ∑ i, q i = 1} := by
-  refine (isCompact_Icc (a := (0 : A → ℝ)) (b := (1 : A → ℝ))).of_isClosed_subset
-    ?_ fun q hq => ⟨hq.1, fun i => ?_⟩
-  · exact isClosed_Ici.inter
-      (isClosed_eq (continuous_finsetSum _ fun i _ => continuous_apply i) continuous_const)
-  · calc
-      q i ≤ ∑ j, q j := Finset.single_le_sum (fun j _ => hq.1 j) (Finset.mem_univ i)
-      _ = 1 := hq.2
+    IsCompact {q : A → ℝ | (∀ i, 0 ≤ q i) ∧ ∑ i, q i = 1} :=
+  (isCompact_Icc (a := (0 : A → ℝ)) (b := (1 : A → ℝ))).of_isClosed_subset
+    (isClosed_Ici.inter
+      (isClosed_eq (continuous_finsetSum _ fun i _ => continuous_apply i) continuous_const))
+    fun q hq => ⟨hq.1, fun i => by
+      calc q i ≤ ∑ j, q j := Finset.single_le_sum (fun j _ => hq.1 j) (Finset.mem_univ i)
+        _ = 1 := hq.2⟩
 
 end Helpers
 
@@ -135,46 +134,45 @@ theorem exists_balanced_inter_of_kkmCover {A : Type*} [Fintype A] [DecidableEq A
   let active : (A → ℝ) → Finset (Finset A) := fun x =>
     Finset.univ.filter fun S : Finset A => S.Nonempty ∧ x ∈ F S
   let U : (A → ℝ) → Set (A → ℝ) := fun x =>
-    ⋂ S : {S : Finset A // S.Nonempty ∧ x ∉ F S}, (F S.1)ᶜ
+    ⋂ S : {S : Finset A // S.Nonempty ∧ x ∉ F S}, (F S.val)ᶜ
   have hU_open : ∀ x : A → ℝ, IsOpen (U x) := fun x =>
-    isOpen_iInter_of_finite fun S => (hclosed S.1 S.2.1).isOpen_compl
+    isOpen_iInter_of_finite fun S => (hclosed S.val S.property.1).isOpen_compl
   have hmem_U : ∀ x : A → ℝ, x ∈ U x := fun x =>
-    Set.mem_iInter.2 fun S hx => S.2.2 hx
+    Set.mem_iInter.2 fun S hx => S.property.2 hx
   have hU_sub (x z : A → ℝ) (hz : z ∈ U x) (S : Finset A) (hSne : S.Nonempty)
       (hzS : z ∈ F S) : S ∈ active x :=
     Finset.mem_filter.2 ⟨Finset.mem_univ _, hSne,
       by_contra fun hxS => (Set.mem_iInter.1 hz ⟨S, hSne, hxS⟩) hzS⟩
-  have hΔ_cov : Δ ⊆ ⋃ x : Δ, U x.1 := fun x hx => Set.mem_iUnion.2 ⟨⟨x, hx⟩, hmem_U x⟩
-  obtain ⟨t, ht⟩ := isCompact_simplex.elim_finite_subcover (fun x : Δ => U x.1)
-    (fun x => hU_open x.1) hΔ_cov
-  have hsep (x : Δ) : ∃ v : A → ℝ, 0 < ∑ i, v i ∧ ∀ S ∈ active x.1, ∑ i ∈ S, v i < 0 :=
-    exists_strictSep_of_not_balanced (active x.1) (fun S hS => (Finset.mem_filter.1 hS).2.1)
+  have hΔ_cov : Δ ⊆ ⋃ x : Δ, U x.val := fun x hx => Set.mem_iUnion.2 ⟨⟨x, hx⟩, hmem_U x⟩
+  obtain ⟨t, ht⟩ := isCompact_simplex.elim_finite_subcover (fun x : Δ => U x.val)
+    (fun x => hU_open x.val) hΔ_cov
+  have hsep (x : Δ) : ∃ v : A → ℝ, 0 < ∑ i, v i ∧ ∀ S ∈ active x.val, ∑ i ∈ S, v i < 0 :=
+    exists_strictSep_of_not_balanced (active x.val) (fun S hS => (Finset.mem_filter.1 hS).2.1)
       fun ⟨w, hw0, hw_empty, hw_bal, hw_supp⟩ =>
-        hnone ⟨x.1, x.2, w, hw0, hw_empty, hw_bal,
+        hnone ⟨x.val, x.property, w, hw0, hw_empty, hw_bal,
           fun S hSw => (Finset.mem_filter.1 (hw_supp S hSw)).2.2⟩
   choose sep hsep_pos hsep_lt using hsep
   let wt : Δ → (A → ℝ) → ℝ := fun k z =>
-    if (U k.1)ᶜ.Nonempty then Metric.infDist z (U k.1)ᶜ else 1
+    if (U k.val)ᶜ.Nonempty then Metric.infDist z (U k.val)ᶜ else 1
   have hwt_cont (k : Δ) : Continuous (wt k) := by
     dsimp only [wt]
     split_ifs
     exacts [Metric.continuous_infDist_pt _, continuous_const]
   have hwt_nonneg (k : Δ) (z : A → ℝ) : 0 ≤ wt k z := by
-    by_cases h : (U k.1)ᶜ.Nonempty <;> simp [wt, h, Metric.infDist_nonneg]
-  have hwt_pos_iff (k : Δ) (z : A → ℝ) : 0 < wt k z ↔ z ∈ U k.1 := by
+    by_cases h : (U k.val)ᶜ.Nonempty <;> simp [wt, h, Metric.infDist_nonneg]
+  have hwt_pos_iff (k : Δ) (z : A → ℝ) : 0 < wt k z ↔ z ∈ U k.val := by
     dsimp only [wt]
     split_ifs with hne
     · simpa only [Set.notMem_compl_iff] using
-        ((hU_open k.1).isClosed_compl.notMem_iff_infDist_pos hne).symm
+        ((hU_open k.val).isClosed_compl.notMem_iff_infDist_pos hne).symm
     · exact ⟨fun _ => Set.notMem_compl_iff.1 (Set.not_nonempty_iff_eq_empty.1 hne ▸
         Set.notMem_empty z), fun _ => zero_lt_one⟩
   let dir : (A → ℝ) → A → ℝ := fun z i => ∑ k ∈ t, wt k z * sep k i
   have hdir_cont : Continuous dir :=
     continuous_pi fun i => continuous_finsetSum t fun k _ => (hwt_cont k).mul continuous_const
   have hdir_sum (z : A → ℝ) (s : Finset A) :
-      ∑ i ∈ s, dir z i = ∑ k ∈ t, wt k z * ∑ i ∈ s, sep k i := by
-    simp only [dir, Finset.mul_sum]
-    exact Finset.sum_comm
+      ∑ i ∈ s, dir z i = ∑ k ∈ t, wt k z * ∑ i ∈ s, sep k i :=
+    Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => (Finset.mul_sum ..).symm)
   have hdir_pos (z : A → ℝ) (hz : z ∈ Δ) : 0 < ∑ i, dir z i := by
     obtain ⟨k₀, hk₀, hzk₀⟩ := Set.mem_iUnion₂.1 (ht hz)
     rw [hdir_sum]
@@ -186,10 +184,10 @@ theorem exists_balanced_inter_of_kkmCover {A : Type*} [Fintype A] [DecidableEq A
     rw [hdir_sum]
     refine Finset.sum_neg' (fun k _ => ?_)
       ⟨k₀, hk₀, mul_neg_of_pos_of_neg ((hwt_pos_iff k₀ z).2 hzk₀)
-        (hsep_lt k₀ S (hU_sub k₀.1 z hzk₀ S hSne hzS))⟩
+        (hsep_lt k₀ S (hU_sub k₀.val z hzk₀ S hSne hzS))⟩
     rcases (hwt_nonneg k z).lt_or_eq with hpos | h0
     · exact (mul_neg_of_pos_of_neg hpos
-        (hsep_lt k S (hU_sub k.1 z ((hwt_pos_iff k z).1 hpos) S hSne hzS))).le
+        (hsep_lt k S (hU_sub k.val z ((hwt_pos_iff k z).1 hpos) S hSne hzS))).le
     · simp [← h0]
   let gain : (A → ℝ) → A → ℝ := fun z i => max 0 (dir z i - ∑ j, dir z j * z j)
   let denom : (A → ℝ) → ℝ := fun z => 1 + ∑ j, gain z j
@@ -209,52 +207,42 @@ theorem exists_balanced_inter_of_kkmCover {A : Type*} [Fintype A] [DecidableEq A
     ⟨fun i => div_nonneg (add_nonneg (hz.1 i) (le_max_left _ _)) (hdenom_pos z).le, by
       simp only [step, ← Finset.sum_div, Finset.sum_add_distrib, hz.2]
       exact div_self (hdenom_pos z).ne'⟩
-  obtain ⟨p, hp, hfix⟩ := Cslib.Brouwer.exists_isFixedPt_pi_simplex
-    (f := fun (p : Unit → A → ℝ) _ => step (p ())) (fun p hp _ => hstep_maps (hp ()))
-    (continuous_pi fun _ => hstep_cont.comp (continuous_apply ())).continuousOn
-  obtain ⟨z, hzΔ, hfz⟩ : ∃ z ∈ Δ, step z = z := ⟨p (), hp (), congrFun hfix ()⟩
+  obtain ⟨z, hzΔ, hfz⟩ :=
+    Cslib.Brouwer.exists_isFixedPt_simplex hstep_maps hstep_cont.continuousOn
   let μ : ℝ := ∑ j, dir z j * z j
   have hgain_eq (i : A) : gain z i = z i * ∑ j, gain z j := by
     have hi := congrFun hfz i
     dsimp only [step, denom] at hi
-    rw [div_eq_iff (hdenom_pos z).ne'] at hi; linarith
-  have hgt_gain (i : A) (hgi : 0 < gain z i) : μ < dir z i := by
-    by_contra! hle
-    linarith [max_eq_left (sub_nonpos.2 hle) ▸ hgi]
-  have hswap_μ : ∑ i, z i * dir z i = μ := Finset.sum_congr rfl fun _ _ => mul_comm _ _
-  have hex_pos : ∃ i₀, 0 < z i₀ := by
-    by_contra! h0
-    linarith [hzΔ.2, Finset.sum_nonpos fun i (_ : i ∈ Finset.univ) => h0 i]
-  have hsum_gain_zero : ∑ j, gain z j = 0 := by
-    by_contra hne0
-    have hpos_sum : 0 < ∑ j, gain z j :=
-      lt_of_le_of_ne (Finset.sum_nonneg fun _ _ => le_max_left _ _) (Ne.symm hne0)
-    have hpos_gain {j : A} (hj : 0 < z j) : 0 < gain z j := hgain_eq j ▸ mul_pos hj hpos_sum
-    obtain ⟨i₀, hi₀⟩ := hex_pos
-    have hlt : ∑ i, z i * μ < ∑ i, z i * dir z i :=
-      Finset.sum_lt_sum (fun i _ => by
-        rcases (hzΔ.1 i).lt_or_eq with hi | hi
-        · exact (mul_lt_mul_of_pos_left (hgt_gain i (hpos_gain hi)) hi).le
-        · simp [← hi])
-        ⟨i₀, Finset.mem_univ i₀, mul_lt_mul_of_pos_left (hgt_gain i₀ (hpos_gain hi₀)) hi₀⟩
-    rw [← Finset.sum_mul, hzΔ.2, one_mul, hswap_μ] at hlt
-    exact lt_irrefl _ hlt
+    linarith [(div_eq_iff (hdenom_pos z).ne').1 hi]
+  have hgain_sq : ∑ i, gain z i ^ 2 = 0 := by
+    have hterm (i : A) : gain z i ^ 2 = (dir z i - μ) * (z i * ∑ j, gain z j) := by
+      rw [← hgain_eq i]
+      dsimp only [gain, μ]
+      rw [max_def]
+      split_ifs
+      · exact sq _
+      · rw [zero_pow two_ne_zero, mul_zero]
+    simp only [hterm, ← mul_assoc, ← Finset.sum_mul, sub_mul, Finset.sum_sub_distrib,
+      ← Finset.mul_sum, hzΔ.2, mul_one, μ, sub_self]
   have hdir_le (i : A) : dir z i ≤ μ := by
-    have hgi : gain z i = 0 := by rw [hgain_eq i, hsum_gain_zero, mul_zero]
-    linarith [le_max_right (0 : ℝ) (dir z i - μ), hgi]
+    have h0 := sq_eq_zero_iff.1 <| (Finset.sum_eq_zero_iff_of_nonneg fun _ _ => sq_nonneg _).1
+      hgain_sq i (Finset.mem_univ i)
+    dsimp only [gain] at h0
+    linarith [le_max_right 0 (dir z i - μ), h0]
   have hμ_pos : 0 < μ := by
     have hsum_le : ∑ i, dir z i ≤ Fintype.card A * μ := by
-      simpa using (Finset.sum_le_sum fun i (_ : i ∈ Finset.univ) => hdir_le i)
-    nlinarith [hdir_pos z hzΔ, (Nat.cast_pos.2 Fintype.card_pos : (0 : ℝ) < Fintype.card A)]
-  have hdir_eq_of_pos (i : A) (hi : 0 < z i) : dir z i = μ := by
-    by_contra hne_i
-    have hlt : ∑ j, z j * dir z j < ∑ j, z j * μ :=
-      Finset.sum_lt_sum (fun j _ => mul_le_mul_of_nonneg_left (hdir_le j) (hzΔ.1 j))
-        ⟨i, Finset.mem_univ i, mul_lt_mul_of_pos_left (lt_of_le_of_ne (hdir_le i) hne_i) hi⟩
-    rw [← Finset.sum_mul, hzΔ.2, one_mul, hswap_μ] at hlt
-    exact lt_irrefl _ hlt
+      simpa using Finset.sum_le_sum fun i (_ : i ∈ Finset.univ) => hdir_le i
+    nlinarith only [hsum_le, hdir_pos z hzΔ, (Nat.cast_pos (α := ℝ)).2 (Fintype.card_pos (α := A))]
+  have hcomp : ∑ j, (μ - dir z j) * z j = 0 := by
+    simp only [sub_mul, Finset.sum_sub_distrib, ← Finset.mul_sum, hzΔ.2, mul_one, μ, sub_self]
+  have hdir_eq_of_pos (i : A) (hi : 0 < z i) : dir z i = μ :=
+    (sub_eq_zero.1 <| (mul_eq_zero.1 <| (Finset.sum_eq_zero_iff_of_nonneg fun j _ =>
+      mul_nonneg (sub_nonneg.2 (hdir_le j)) (hzΔ.1 j)).1 hcomp i
+      (Finset.mem_univ i)).resolve_right hi.ne').symm
+  obtain ⟨i₀, hi₀⟩ : ∃ i₀, 0 < z i₀ := by
+    by_contra! h0
+    linarith [hzΔ.2, Finset.sum_nonpos fun i (_ : i ∈ Finset.univ) => h0 i]
   let T : Finset A := Finset.univ.filter fun i => 0 < z i
-  obtain ⟨i₀, hi₀⟩ := hex_pos
   obtain ⟨S, hST, hSne, hzS⟩ := hcover T ⟨i₀, Finset.mem_filter.2 ⟨Finset.mem_univ _, hi₀⟩⟩ z
     hzΔ.1 hzΔ.2 fun i hi => le_antisymm (by simpa [T] using hi) (hzΔ.1 i)
   have hS_pos : 0 < ∑ i ∈ S, dir z i := by
@@ -279,10 +267,9 @@ theorem exists_mem_iInter_of_kkmCover {A : Type*} [Fintype A] [Nonempty A]
   have hG_single (i : A) : G {i} = F i := Set.ext fun _ => by simp [G]
   obtain ⟨q, hq, w, hw0, _, hw_bal, hqG⟩ := exists_balanced_inter_of_kkmCover G
     (fun _ _ => isClosed_iUnion_of_finite fun i => isClosed_iUnion_of_finite fun _ => hclosed i)
-    fun T hT q hq0 hq1 hqout => by
-      obtain ⟨i, hiT, hqi⟩ := hcover T hT q hq0 hq1 hqout
-      exact ⟨{i}, Finset.singleton_subset_iff.2 hiT, Finset.singleton_nonempty i,
-        hG_single i ▸ hqi⟩
+    fun T hT q hq0 hq1 hqout =>
+      let ⟨i, hiT, hqi⟩ := hcover T hT q hq0 hq1 hqout
+      ⟨{i}, Finset.singleton_subset_iff.2 hiT, Finset.singleton_nonempty i, hG_single i ▸ hqi⟩
   refine ⟨q, hq, fun i => hG_single i ▸ hqG {i} ?_⟩
   suffices w {i} = 1 by linarith
   rw [← hw_bal i, Finset.sum_eq_single {i} (fun S hS hSne => ?_) (by simp)]

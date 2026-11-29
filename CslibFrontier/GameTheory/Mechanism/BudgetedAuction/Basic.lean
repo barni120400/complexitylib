@@ -10,6 +10,8 @@ module
 public import CslibFrontier.GameTheory.Mechanism.SingleParameter
 public import Mathlib.Algebra.BigOperators.Group.Finset.Defs
 public import Mathlib.Basic.Real.Basic
+import CslibFrontier.Foundations.Data.Finset.ApplyUpdate
+import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Data.Finset.Max
@@ -160,15 +162,9 @@ private def IsClearedAndExhausted (m : ℝ) (v B : ι → ℝ) (o : Outcome ι) 
 
 private theorem sum_update_eq [DecidableEq ι] (f : ι → ℝ) (i : ι) (a : ℝ) :
     ∑ k, Function.update f i a k = ∑ k, f k + (a - f i) := by
-  rw [← Finset.add_sum_erase Finset.univ (Function.update f i a) (Finset.mem_univ i),
-    Function.update_self, Finset.sum_congr rfl fun k hk =>
-      Function.update_of_ne (Finset.ne_of_mem_erase hk) a f]
-  linarith [Finset.add_sum_erase Finset.univ f (Finset.mem_univ i)]
-
-private theorem sum_update_transfer [DecidableEq ι] (f : ι → ℝ) {i j : ι} (hij : i ≠ j) (δ : ℝ) :
-    ∑ k, Function.update (Function.update f i (f i - δ)) j (f j + δ) k = ∑ k, f k := by
-  rw [sum_update_eq, Function.update_of_ne hij.symm, sum_update_eq]
-  ring
+  rw [Finset.sum_update_of_mem (Finset.mem_univ i), Finset.sdiff_singleton_eq_erase,
+    Finset.sum_erase_eq_sub (Finset.mem_univ i)]
+  rw [← add_sub_assoc, add_comm a, add_sub_assoc]
 
 private theorem eq_of_le_of_sum_le {f g : ι → ℝ} (hle : ∀ i, f i ≤ g i)
     (hsum : ∑ i, g i ≤ ∑ i, f i) (i : ι) : f i = g i := by
@@ -197,7 +193,7 @@ private theorem isClearedAndExhausted_of_isParetoOptimal
     let o' : Outcome ι :=
       ⟨Function.update (Function.update o.alloc i (o.alloc i - o.alloc i)) j
         (o.alloc j + o.alloc i), o.payment⟩
-    have hsum_eq := sum_update_transfer o.alloc hij (o.alloc i)
+    have hsum_eq := Fintype.sum_update_sub_add_eq o.alloc hij (o.alloc i)
     refine hnd o' ⟨⟨fun k => ?_, by dsimp only [o']; linarith⟩, hbf, fun k => ?_, le_rfl,
       Or.inl ⟨j, by simp only [utility, o', Function.update_self]; nlinarith⟩⟩
     · simp only [o', Function.update_apply]
@@ -222,13 +218,12 @@ private theorem isClearedAndExhausted_of_isParetoOptimal
       { alloc := Function.update (Function.update o.alloc i (o.alloc i - δ)) j (o.alloc j + δ)
         payment := Function.update (Function.update o.payment i (o.payment i - t)) j
           (o.payment j + t) }
-    have hsum_alloc : ∑ k, o'.alloc k = ∑ k, o.alloc k := sum_update_transfer o.alloc hij δ
-    have hsum_pay : o'.revenue = o.revenue := sum_update_transfer o.payment hij t
+    have hsum_alloc : ∑ k, o'.alloc k = ∑ k, o.alloc k :=
+      Fintype.sum_update_sub_add_eq o.alloc hij δ
+    have hsum_pay : o'.revenue = o.revenue := Fintype.sum_update_sub_add_eq o.payment hij t
     have hgap : 0 < (v j - v i) / 2 * δ := by nlinarith
     have hutil_i : o.utility v i < o'.utility v i := by
       simp only [utility, o', Function.update_of_ne hij, Function.update_self, t, mid]; linarith
-    have hutil_j : o.utility v j < o'.utility v j := by
-      simp only [utility, o', Function.update_self, t, mid]; linarith
     refine hnd o' ⟨⟨fun k => ?_, by linarith⟩, fun k => ?_, fun k => ?_, hsum_pay.ge,
       Or.inl ⟨i, hutil_i⟩⟩
     · simp only [o', Function.update_apply]
@@ -240,10 +235,9 @@ private theorem isClearedAndExhausted_of_isParetoOptimal
           linarith [hbf k, mul_nonneg hmid_pos.le hδ_pos.le]
         · simpa only [o', Function.update_of_ne hkj, Function.update_of_ne hki] using hbf k
     · rcases eq_or_ne k j with rfl | hkj
-      · exact hutil_j.le
+      · simp only [utility, o', Function.update_self, t, mid]; linarith
       · rcases eq_or_ne k i with rfl | hki
-        · exact hutil_i.le
-        · simp [utility, o', hkj, hki]
+        exacts [hutil_i.le, by simp [utility, o', hkj, hki]]
 
 private theorem isParetoOptimal_of_isClearedAndExhausted
     {m : ℝ} {v B : ι → ℝ} (hv : ∀ i, 0 ≤ v i) {o : Outcome ι}
@@ -288,12 +282,10 @@ private theorem isParetoOptimal_of_isClearedAndExhausted
             (pStar / v i) * (v i * o'.alloc i - o'.payment i - (v i * o.alloc i - o.payment i)) +
               (o'.payment i - o.payment i) =
             pStar * (o'.alloc i - o.alloc i) +
-              (1 - pStar / v i) * (o'.payment i - o.payment i) := by
-          field_simp [hvi_pos.ne']
-          ring
+              (1 - pStar / v i) * (o'.payment i - o.payment i) := by field_simp [hvi_pos.ne']; ring
         rw [hrew]
-        have hcoeff_nn : 0 ≤ 1 - pStar / v i := sub_nonneg.mpr ((div_le_one hvi_pos).mpr hgt.le)
-        linarith [mul_nonpos_of_nonneg_of_nonpos hcoeff_nn
+        linarith [mul_nonpos_of_nonneg_of_nonpos
+          (sub_nonneg.mpr ((div_le_one hvi_pos).mpr hgt.le))
           (sub_nonpos.mpr ((hbf' i).trans_eq (hbudget_of_gt i hgt).symm))]
     have hsum_le :
         (∑ i, w i * (o'.utility v i - o.utility v i)) + (o'.revenue - o.revenue) ≤ 0 := by
@@ -317,18 +309,17 @@ private theorem isParetoOptimal_of_isClearedAndExhausted
       · exact (hbf' i).trans (not_lt.mp fun hlt =>
           hslack ⟨i, Finset.mem_filter.mpr ⟨Finset.mem_univ i, hvi, hlt⟩⟩)
     have hpay_eq (i : ι) : o'.payment i = o.payment i := eq_of_le_of_sum_le hpay_le hrev_le i
-    have hrev_eq : o'.revenue = o.revenue := Finset.sum_congr rfl fun i _ => hpay_eq i
-    obtain ⟨i₀, hi₀⟩ := hstrict.resolve_right (by linarith)
+    obtain ⟨i₀, hi₀⟩ := hstrict.resolve_right
+      (not_lt_of_ge (Finset.sum_congr rfl fun i _ => hpay_eq i).le)
     simp only [utility, hpay_eq i₀, sub_lt_sub_iff_right] at hi₀
-    have hv_i₀ : 0 < v i₀ := (hv i₀).lt_of_ne' fun h0 => by simp [h0] at hi₀
-    obtain ⟨hsum_eq, hzero_alloc⟩ := hclear ⟨i₀, hv_i₀⟩
+    obtain ⟨hsum_eq, hzero_alloc⟩ :=
+      hclear ⟨i₀, (hv i₀).lt_of_ne' fun h0 => by simp [h0] at hi₀⟩
     have halloc_ge (i : ι) : o.alloc i ≤ o'.alloc i := by
       rcases (hv i).eq_or_lt with hvi0 | hvi
       · exact hzero_alloc i hvi0.symm ▸ hnn' i
       · exact le_of_mul_le_mul_left
           (by simpa only [utility, hpay_eq i, sub_le_sub_iff_right] using hu_le i) hvi
-    have halloc_eq := eq_of_le_of_sum_le halloc_ge (by linarith) i₀
-    exact lt_irrefl _ (halloc_eq ▸ hi₀)
+    exact lt_irrefl _ (eq_of_le_of_sum_le halloc_ge (hsum'.trans_eq hsum_eq.symm) i₀ ▸ hi₀)
 
 /-- **Exact Pareto-optimality characterization** ([DobzinskiLaviNisan2012], primary PDF not
 inspected): for a feasible, budget-feasible outcome `o` of supply `m` under nonnegative valuations

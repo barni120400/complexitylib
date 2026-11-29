@@ -14,8 +14,8 @@ public import Mathlib.Data.Finset.BooleanAlgebra
 public import Mathlib.Data.Fintype.Powerset
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.LinearProgramming
 import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Data.Finset.Max
 import Mathlib.Data.Fintype.BigOperators
+import Mathlib.Data.Fintype.Lattice
 import Mathlib.Data.Fintype.Prod
 import Mathlib.Data.Fintype.Sum
 import Mathlib.Tactic.Linarith
@@ -166,8 +166,7 @@ theorem isLPRFeasible_zero {N M : Type*} [Fintype N] [Fintype M] [DecidableEq M]
 /-- The indicator of an allocation is a 0–1 vector. -/
 theorem Allocation.indicator_isIntegral {N M : Type*} [DecidableEq M] (a : Allocation N M) :
     IsIntegral a.indicator := fun i S => by
-  unfold Allocation.indicator
-  split_ifs <;> simp
+  by_cases h : S = a.bundle i <;> simp [Allocation.indicator, h]
 
 /-- The indicator of an allocation is LPR-feasible. -/
 theorem Allocation.indicator_isLPRFeasible {N M : Type*} [Fintype N] [Fintype M] [DecidableEq M]
@@ -185,11 +184,8 @@ theorem Allocation.indicator_isLPRFeasible {N M : Type*} [Fintype N] [Fintype M]
       simp [hi₀]
     · push Not at h
       simp [h]
-  bidder_le i := by
-    simp [Allocation.indicator]
-  nonneg i S := by
-    unfold Allocation.indicator
-    split_ifs <;> norm_num
+  bidder_le i := by simp [Allocation.indicator]
+  nonneg i S := by rcases a.indicator_isIntegral i S with h | h <;> linarith
 
 /-- The LPR objective evaluated at the indicator of an allocation equals its social welfare. -/
 @[simp]
@@ -364,17 +360,13 @@ private theorem isLPRFeasible_iff_matrix [DecidableEq N] (x : N → Finset M →
 private theorem isDLPRFeasible_iff_matrix [DecidableEq N]
     (v : N → Finset M → ℝ) (u : N → ℝ) (p : M → ℝ) :
     IsDLPRFeasible v u p ↔
-      0 ≤ Sum.elim p u ∧ Function.uncurry v ≤ Sum.elim p u ᵥ* lprMatrix := by
-  constructor
-  · intro h
-    exact ⟨fun | .inl j => h.price_nonneg j | .inr i => h.utility_nonneg i,
-      fun ⟨i, S⟩ => (h.cover i S).trans_eq (vecMul_lprMatrix p u i S).symm⟩
-  · rintro ⟨hnonneg, hle⟩
-    exact
-      { cover := fun i S => by
-          simpa [vecMul_lprMatrix] using hle (i, S)
+      0 ≤ Sum.elim p u ∧ Function.uncurry v ≤ Sum.elim p u ᵥ* lprMatrix :=
+  ⟨fun h => ⟨fun | .inl j => h.price_nonneg j | .inr i => h.utility_nonneg i,
+      fun ⟨i, S⟩ => (h.cover i S).trans_eq (vecMul_lprMatrix p u i S).symm⟩,
+    fun ⟨hnonneg, hle⟩ =>
+      { cover := fun i S => by simpa [vecMul_lprMatrix] using hle (i, S)
         utility_nonneg := fun i => hnonneg (.inr i)
-        price_nonneg := fun j => hnonneg (.inl j) }
+        price_nonneg := fun j => hnonneg (.inl j) }⟩
 
 /-- **Weak LP duality** between LPR and DLPR ([BlumrosenNisan2007], §11.3.1, pp. 276–277): the
 objective of any LPR-feasible fractional allocation is at most the objective of any DLPR-feasible
@@ -430,10 +422,8 @@ quasilinear utility `v S - ∑ j ∈ S, p j` over all bundles `S : Finset M`
 /-- Every valuation on a finite item set has at least one demand bundle at any item prices `p`. -/
 theorem exists_isDemand {M : Type*} [Finite M] (v : Finset M → ℝ) (p : M → ℝ) :
     ∃ T : Finset M, IsDemand v p T := by
-  have := Fintype.ofFinite M
-  obtain ⟨T, -, hmax⟩ := Finset.exists_max_image (Finset.univ : Finset (Finset M))
-    (fun S => v S - ∑ j ∈ S, p j) ⟨∅, Finset.mem_univ ∅⟩
-  exact ⟨T, fun S => hmax S (Finset.mem_univ S)⟩
+  let _ := Fintype.ofFinite M
+  exact Finite.exists_max (fun S => v S - ∑ j ∈ S, p j)
 
 /-- A *Walrasian equilibrium* consists of nonnegative item prices `p : M → ℝ` and an allocation
 `a : Allocation N M` such that every bidder receives a demand bundle at prices `p`, and every
@@ -550,15 +540,13 @@ theorem exists_isWalrasianEquilibrium_of_isIntegral {N M : Type*} [Fintype N] [F
     (hx : IsLPROptimal v x) (hint : IsIntegral x) :
     ∃ p : M → ℝ, IsWalrasianEquilibrium v p hx.1.toAllocation ∧
       welfare v hx.1.toAllocation = lprObjective v x := by
-  have hge : lprObjective v x ≤ welfare v hx.1.toAllocation :=
-    hx.1.lprObjective_le_welfare_toAllocation hv hint
-  have hle : welfare v hx.1.toAllocation ≤ lprObjective v x := by
-    simpa only [Allocation.lprObjective_indicator] using
-      hx.2 _ hx.1.toAllocation.indicator_isLPRFeasible
-  have heq : welfare v hx.1.toAllocation = lprObjective v x := le_antisymm hle hge
-  obtain ⟨p, hp⟩ := exists_isWalrasianEquilibrium_of_lprObjective_le fun y hy =>
-    (hx.2 y hy).trans_eq heq.symm
-  exact ⟨p, hp, heq⟩
+  have heq : welfare v hx.1.toAllocation = lprObjective v x :=
+    le_antisymm
+      (by simpa only [Allocation.lprObjective_indicator] using
+          hx.2 _ hx.1.toAllocation.indicator_isLPRFeasible)
+      (hx.1.lprObjective_le_welfare_toAllocation hv hint)
+  exact (exists_isWalrasianEquilibrium_of_lprObjective_le fun y hy =>
+    (hx.2 y hy).trans_eq heq.symm).imp fun _ hp => ⟨hp, heq⟩
 
 /-- Under `∀ i, 0 ≤ v i ∅`, LPR admits a 0–1 optimal solution iff there is an `Allocation` whose
 social welfare dominates every feasible fractional allocation. -/
@@ -624,9 +612,8 @@ theorem welfare_noEquilibriumVal_le (a : Allocation Bool Bool) :
 
 private theorem sum_finset_bool (f : Finset Bool → ℝ) :
     ∑ S : Finset Bool, f S = f ∅ + f {false} + f {true} + f Finset.univ := by
-  rw [show (Finset.univ : Finset (Finset Bool)) = {∅, {false}, {true}, Finset.univ} by decide,
-    Finset.sum_insert (by decide), Finset.sum_insert (by decide), Finset.sum_insert (by decide),
-    Finset.sum_singleton]
+  have huniv : (Finset.univ : Finset (Finset Bool)) = {∅, {false}, {true}, .univ} := by decide
+  simp (disch := decide) only [huniv, Finset.sum_insert, Finset.sum_singleton]
   ring
 
 private noncomputable def noEquilibriumFractional (i : Bool) (S : Finset Bool) : ℝ :=
@@ -689,8 +676,7 @@ theorem not_exists_isWalrasianEquilibrium_noEquilibriumVal :
       IsWalrasianEquilibrium noEquilibriumVal p a := by
   rintro ⟨p, a, heq⟩
   obtain ⟨x, hx, hval⟩ := exists_isLPROptimal_noEquilibriumVal
-  have h1 := heq.lprObjective_le (fun i => (noEquilibriumVal_empty i).ge) hx.1
-  have h2 := welfare_noEquilibriumVal_le a
-  linarith
+  linarith [heq.lprObjective_le (fun i => (noEquilibriumVal_empty i).ge) hx.1,
+    welfare_noEquilibriumVal_le a]
 
 end Cslib.GameTheory.CombinatorialAuction

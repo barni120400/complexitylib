@@ -239,14 +239,11 @@ theorem notMem_edgeNbhd {u u' : V} (hu : u ∈ S) (hu' : u' ∈ S) (hne : u ≠ 
 theorem otherNbrs_notMem_ends {u t : V} (hu : u ∈ S) (ht : t ∈ M.otherNbrs c u) :
     t ∉ M.ends c S := by
   rw [mem_ends]
-  rintro ⟨u', hu', htu⟩
-  by_cases h : u = u'
-  · subst h
-    exact htu.elim (fun h => self_notMem_otherNbrs c u (h ▸ ht))
-      (fun h => mate_notMem_otherNbrs c u (h ▸ ht))
-  · refine hS.notMem_edgeNbhd hu hu' h (otherNbrs_subset_edgeNbhd c u ht) ?_
-    rcases htu with rfl | rfl
-    exacts [self_mem_edgeNbhd c _, mate_mem_edgeNbhd c _]
+  rintro ⟨u', hu', rfl | rfl⟩
+  · exact if h : u = t then self_notMem_otherNbrs c t (h ▸ ht)
+      else hS.notMem_edgeNbhd hu hu' h (otherNbrs_subset_edgeNbhd c u ht) (self_mem_edgeNbhd c _)
+  · exact if h : u = u' then mate_notMem_otherNbrs c u' (h ▸ ht)
+      else hS.notMem_edgeNbhd hu hu' h (otherNbrs_subset_edgeNbhd c u ht) (mate_mem_edgeNbhd c _)
 
 /-- An edge of another colour at an end of a listed edge leads off the ends. -/
 theorem mate_notMem_ends {a : V} (ha : a ∈ M.ends c S) {c' : Fin 3} (hc' : c' ≠ c) :
@@ -317,11 +314,9 @@ theorem witness_eq_false (hS : M.IsSeparatedCrossing A c S)
         (hz t hzt).elim (fun h => ⟨h, (hyx t ht).trans h⟩) fun h => ⟨(hyx t ht).symm.trans h, h⟩
       by_cases haE : a ∈ M.ends c S
       · obtain ⟨hxb, hyb⟩ := hboth _ (hS.mate_notMem_ends haE hc') hb
-        rcases hz a ha with h | h
-        exacts [hx c' a ⟨h, hxb⟩, hy c' a ⟨h, hyb⟩]
+        exact (hz a ha).elim (fun h => hx c' a ⟨h, hxb⟩) fun h => hy c' a ⟨h, hyb⟩
       · obtain ⟨hxa, hya⟩ := hboth a haE ha
-        rcases hz _ hb with h | h
-        exacts [hx c' a ⟨hxa, h⟩, hy c' a ⟨hya, h⟩]
+        exact (hz _ hb).elim (fun h => hx c' a ⟨hxa, h⟩) fun h => hy c' a ⟨hya, h⟩
     have hf := hR0 _ (hR y hyR x hxR)
     simp only [someButNotAllColors, decide_eq_false_iff_not, not_and, not_exists, not_not] at hf
     exact hzc' (c + 1) (by omega) (hf ⟨c, hzc⟩ (c + 1))
@@ -372,13 +367,12 @@ theorem sum_pow_card_filter_not_isFree_le (hS : M.IsSeparatedCrossing A c S) :
           have hcard : #(I.filter fun y => clearOn T y = b) ≤ 16 :=
             (card_filter_clearOn_le I T b).trans
               ((Nat.pow_le_pow_right (by norm_num) (card_otherNbrs_le c u)).trans (by norm_num))
-          have hle : ∀ y, a y ≤ 3 / 2 := fun y => by simp only [a]; split_ifs <;> norm_num
-          rw [← add_sum_erase _ _ hbF, hab]
-          have h1 := card_erase_add_one hbF
           have hsum : ∑ y ∈ (I.filter fun y => clearOn T y = b).erase b, a y ≤
               #((I.filter fun y => clearOn T y = b).erase b) * (3 / 2 : ℝ) := by
-            rw [← nsmul_eq_mul, ← sum_const]; exact sum_le_sum fun y _ => hle y
-          cast_nlinarith [hcard, h1]
+            simpa only [nsmul_eq_mul] using sum_le_card_nsmul _ a (3 / 2) fun y _ => by
+              by_cases hf : M.IsFree c u y <;> simp only [a, hf, ↓reduceIte] <;> norm_num
+          rw [← add_sum_erase _ _ hbF, hab]
+          cast_nlinarith [hcard, card_erase_add_one hbF]
       _ = 47 / 32 * ∑ x ∈ I, g x := by rw [mul_sum]
       _ ≤ 47 / 32 * ((47 / 32 : ℝ) ^ #J * #I) := by gcongr; exact ih hJS
       _ = (47 / 32 : ℝ) ^ #(insert u J) * #I := by rw [card_insert_of_notMem hu, pow_succ]; ring
@@ -476,28 +470,23 @@ theorem sum_witness_le (hS : M.IsSeparatedCrossing A c S) :
             have hcard : #F ≤ 3 := by
               calc #F ≤ ((univ : Finset (Bool × Bool)).erase (true, true)).card := by
                     refine card_le_card_of_injOn (fun y => (y u, y (M.mate c u))) ?_ ?_
-                    · intro z hz
-                      refine mem_erase.mpr ⟨fun h => ?_, mem_univ _⟩
-                      simp only [Prod.mk.injEq] at h
-                      exact (mem_filter.mp (mem_filter.mp hz).1).2 c u h
+                    · exact fun z hz => mem_erase.mpr
+                        ⟨fun h => (mem_filter.mp (mem_filter.mp hz).1).2 c u (Prod.mk.inj h),
+                          mem_univ _⟩
                     · intro z hz z' hz' hzz
-                      simp only [Prod.mk.injEq] at hzz
+                      obtain ⟨h1, h2⟩ := Prod.mk.inj hzz
                       funext t
                       by_cases ht : t ∈ T
-                      · simp only [T, mem_insert, mem_singleton] at ht
-                        rcases ht with rfl | rfl
-                        exacts [hzz.1, hzz.2]
-                      · exact eq_of_clearOn_eq ((mem_filter.mp hz).2.trans
-                          (mem_filter.mp hz').2.symm) ht
+                      · exact (mem_insert.mp ht).elim (· ▸ h1) fun h => (mem_singleton.mp h) ▸ h2
+                      · exact eq_of_clearOn_eq
+                          ((mem_filter.mp hz).2.trans (mem_filter.mp hz').2.symm) ht
                 _ = 3 := by simp
             rw [← add_sum_erase _ _ hyF, hay, zero_add]
             cast_linarith [hcard, card_erase_add_one hyF, hale (F.erase y)]
           · simp only [k, ite_eq_right hfree, one_mul]
             exact hale F
-      _ = ∑ x ∈ I, (if P x then (1 : ℝ) else 0) * (k x * h x) := by
-        refine sum_congr rfl fun x _ => ?_
-        simp only [k, g, hfreeT]
-        ring
+      _ = ∑ x ∈ I, (if P x then (1 : ℝ) else 0) * (k x * h x) :=
+        sum_congr rfl fun x _ => by simp only [k, g, hfreeT]; ring
       _ ≤ ∑ x ∈ I, (2 / 3 : ℝ) ^ #(J.filter fun u => M.IsFree c u x) * (k x * h x) := by
         refine ih hJS _ (fun x => mul_nonneg (by simp only [k]; split_ifs <;> norm_num) (h0 x))
           fun x y hxy => ?_
@@ -531,9 +520,8 @@ theorem card_filter_mem_le [DecidablePred (· ∈ R)] (hS : M.IsSeparatedCrossin
       = ∑ x ∈ I, if x ∈ R then (1 : ℝ) else 0 := by rw [sum_boole]
     _ ≤ ∑ x ∈ I, (if ∀ u ∈ S, x (M.witness c S R u x) = false then (1 : ℝ) else 0) * 1 := by
         refine sum_le_sum fun x hx => ?_
-        rw [mul_one]
         split_ifs with h1 h2
-        · exact le_rfl
+        · norm_num
         · exact absurd (fun u hu => witness_eq_false hS hR hR0 h1 (mem_filter.mp hx).2 hu) h2
         all_goals norm_num
     _ ≤ ∑ x ∈ I, (2 / 3 : ℝ) ^ #(S.filter fun u => M.IsFree c u x) * 1 :=
@@ -556,14 +544,14 @@ private theorem exists_subset_pairwise_not {α : Type*} (r : α → α → Prop)
       ∃ S ⊆ U, (∀ u ∈ S, ∀ u' ∈ S, u ≠ u' → ¬r u u') ∧ #U ≤ K * #S := by
   classical
   intro U
-  induction hU : #U using Nat.strong_induction_on generalizing U with
-  | _ m ih =>
+  induction U using (_root_.measure Finset.card).wf.induction with
+  | h U ih =>
     intro hK
     rcases U.eq_empty_or_nonempty with rfl | ⟨u, hu⟩
-    · exact ⟨∅, empty_subset _, by simp, by simp at hU; omega⟩
+    · exact ⟨∅, empty_subset _, by simp, by simp⟩
     set U' := U.filter fun v => ¬r u v
-    have hlt : #U' < m := hU ▸ card_lt_card (filter_ssubset.mpr ⟨u, hu, not_not.mpr (hrefl u)⟩)
-    obtain ⟨S, hSU, hS, hcard⟩ := ih _ hlt U' rfl fun v hv =>
+    have hlt : #U' < #U := card_lt_card (filter_ssubset.mpr ⟨u, hu, not_not.mpr (hrefl u)⟩)
+    obtain ⟨S, hSU, hS, hcard⟩ := ih U' hlt fun v hv =>
       (card_le_card (filter_subset_filter _ (filter_subset _ U))).trans
         (hK v (filter_subset _ U hv))
     have huS : u ∉ S := fun h => (mem_filter.mp (hSU h)).2 (hrefl u)
@@ -574,10 +562,8 @@ private theorem exists_subset_pairwise_not {α : Type*} (r : α → α → Prop)
       · exact (mem_filter.mp (hSU hv')).2
       · exact fun h => (mem_filter.mp (hSU hv)).2 (hsymm _ _ h)
       · exact hS v hv v' hv' hne
-    · have := card_filter_add_card_filter_not (s := U) (r u)
-      rw [card_insert_of_notMem huS]
-      have := hK u hu
-      nlinarith
+    · rw [card_insert_of_notMem huS]
+      nlinarith [card_filter_add_card_filter_not (s := U) (r u), hK u hu]
 
 /-- The vertices `u'` whose edge of colour `c` has `t` in its neighbourhood. -/
 private def nbhdPre (c : Fin 3) (t : V) : Finset V :=

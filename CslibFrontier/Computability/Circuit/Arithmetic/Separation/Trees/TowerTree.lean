@@ -109,7 +109,7 @@ theorem card_children_root_le (hh : 0 < h) :
 /-- The base parties are the parties of the chambers of the base. -/
 private theorem exists_base_iff (P : T.Node) :
     (∃ a, Tower.Node.ofChamber (Nat.zero_le J) (ch a) = P) ↔ (Pl.party P : ℕ) < A := by
-  refine ⟨fun ⟨a, ha⟩ => ha ▸ (Pl.party_base a).symm ▸ a.2, fun hP => ⟨⟨_, hP⟩, ?_⟩⟩
+  refine ⟨fun ⟨a, ha⟩ => ha ▸ (Pl.party_base a).symm ▸ a.isLt, fun hP => ⟨⟨_, hP⟩, ?_⟩⟩
   refine Pl.party.injective ((Pl.party_base _).trans (Fin.ext rfl))
 
 /-! ### The units in the end -/
@@ -143,8 +143,7 @@ private theorem exists_node_of_mem_cur {u : PlanUnit R FL Pl U0 U1}
     refine absurd ?_ hne
     simp only [unitTarget, initialTarget] at hdone
     split_ifs at hdone with hac hs
-    · subst hac
-      rfl
+    · exact hac ▸ rfl
     · exact absurd hdone (stepTarget_ne_done (R.pl_pos (fun e => hac (ch.injective e)) _))
   obtain ⟨-, hk⟩ := Plan.new_mem_seenAt.1 hseen
   have hlt : (k : ℕ) < o ν := lt_of_le_of_ne hk fun e =>
@@ -167,8 +166,7 @@ private theorem exists_node_of_mem_cur {u : PlanUnit R FL Pl U0 U1}
   rcases moveChannelEquiv R FL Pl ν with ⟨⟨x, hx⟩ | l, β⟩
   · intro hgo hdone hmem ho hne
     have hcount : moveCount lhat (initialCounts n) (outcomeOf R FL Pl o) (.relay x hx) ≠ 0 := by
-      rw [← hgo β, ho]
-      omega
+      rw [← hgo β, ho]; omega
     have hch := channelHolders_of_target_eq_done hh hx hdone hcount
     simp only [channelHolders] at hch
     refine ⟨_, fun h0 => hne ?_, hmem _ ⟨hdone, rfl⟩, by rw [← Sym2.map_mk, hch, Sym2.map_mk]⟩
@@ -212,10 +210,8 @@ theorem card_between_le {p : Fin (A + A')} (hp : p ≠ Pl.party .root) :
   rw [he, treeParent] at he'
   rcases Sym2.eq_iff.1 he' with ⟨h1, -⟩ | ⟨h1, h2⟩
   · rwa [Pl.party.symm_apply_eq.2 h1]
-  · have a1 := Tower.Node.stage_parent hh L hQ
-    have a2 := Tower.Node.stage_parent hh L hp'
-    rw [Pl.party.injective h2] at a2
-    rw [← Pl.party.symm_apply_eq.2 h1] at a1
+  · have a1 := Pl.party.symm_apply_eq.2 h1 ▸ Tower.Node.stage_parent hh L hQ
+    have a2 := Pl.party.injective h2 ▸ Tower.Node.stage_parent hh L hp'
     omega
 
 end End
@@ -230,7 +226,7 @@ private theorem treeUnits_le (p : Fin (A + A')) :
   unfold treeUnits
   rcases Pl.party.symm p with _ | ⟨j, c⟩
   · exact Nat.zero_le _
-  · exact parentUnits_le hρ (Nat.le_of_lt_succ j.2) c
+  · exact parentUnits_le hρ (Nat.le_of_lt_succ j.isLt) c
 
 /-- **The units of a party and its children** ([AnthropicVPVNP2026], Theorem H.2(e), p. 46): if
 the bound `b` of the children and the chambers of the last level are at most `c`, the units
@@ -243,9 +239,8 @@ theorem treeUnits_add_sum_le (hh : 0 < h) {c : ℕ} (hb : b ≤ c) (hX : Fintype
       treeUnits R FL Pl lhat n o q ≤ (c + 1) * edgeUnitBound FL Uu A lhat ρ := by
   have hcard : (univ.filter fun q => q ≠ Pl.party .root ∧
       treeParent R FL Pl hh lhat n o q = p).card ≤ c := by
-    by_cases hp : p = Pl.party .root
-    · subst hp
-      exact (card_children_root_le hh).trans hX
+    rcases eq_or_ne p (Pl.party .root) with rfl | hp
+    · exact (card_children_root_le hh).trans hX
     · exact (card_children_le hh hp).trans hb
   rw [add_mul, one_mul, add_comm]
   exact add_le_add ((sum_le_card_nsmul _ _ _ fun q _ => treeUnits_le hρ q).trans
@@ -257,13 +252,11 @@ theorem sum_treeUnits_le (hρ1 : ρ < 1) :
     ∑ p, treeUnits R FL Pl lhat n o p ≤ treeUnitBound FL Uu A lhat ρ := by
   rw [← Pl.party.sum_comp]
   simp only [treeUnits, Equiv.symm_apply_apply]
-  rw [← (proxy_equiv% T.Node).sum_comp, Fintype.sum_sum_type]
-  simp only [Fintype.sum_sigma]
-  refine le_of_eq_of_le ?_
+  rw [← (proxy_equiv% T.Node).sum_comp, Fintype.sum_sum_type, Fintype.sum_unique, Fintype.sum_sigma]
+  exact le_of_eq_of_le
+    ((zero_add _).trans
+      (Fin.sum_univ_eq_sum_range (fun j => ∑ c : T.X j, T.parentUnits _ j c) (J + 1)))
     (sum_parentUnits_le (n := initialCounts n) (o := outcomeOf R FL Pl o) hρ hρ1)
-  rw [← Fin.sum_univ_eq_sum_range (fun j => ∑ c : T.X j, T.parentUnits _ j c),
-    Fintype.sum_unique]
-  exact zero_add _
 
 omit hρ
 
@@ -296,14 +289,13 @@ theorem sum_count_le_card_seenAt (hg : ∀ x, (towerPlan R FL Pl lhat U0 U1).Goo
     (moves R FL Pl).channelParty y.1 y.2 = p ∧
       (towerPlan R FL Pl lhat U0 U1).count n o y.1.1 ≤ o y.1
   calc _ ≤ ∑ r ∈ S.image ψ, (towerPlan R FL Pl lhat U0 U1).count n o r.1 := by
-        refine sum_le_sum_of_subset ?_
-        rintro ⟨x, q⟩ hr
+        refine sum_le_sum_of_subset fun ⟨x, q⟩ hr => ?_
         obtain ⟨hp, hv⟩ := (mem_filter.1 hr).2
         obtain ⟨c, d, hcd, hle⟩ := key _ hv q
-        refine mem_image.2 ⟨(⟨x, c⟩, d), mem_filter.2 ⟨mem_univ _, ?_, ?_⟩, ?_⟩
+        refine mem_image.2 ⟨(⟨x, c⟩, d), mem_filter.2 ⟨mem_univ _, ?_, ?_⟩,
+          congrArg (Sigma.mk x) hcd⟩
         · exact (congrArg ((moves R FL Pl).party x) hcd).trans hp
         · exact (hle _ (goodOutcome_of_good hg _)).trans_eq (outcomeOf_moveOrder o x c)
-        · exact congrArg (Sigma.mk x) hcd
     _ ≤ ∑ y ∈ S, (towerPlan R FL Pl lhat U0 U1).count n o (ψ y).1 :=
         sum_image_le_of_nonneg fun _ _ => Nat.zero_le _
     _ ≤ ∑ y ∈ univ.filter (fun y : (moves R FL Pl).Channel × Bool =>
@@ -360,12 +352,11 @@ theorem card_held_add_le (hr : 0 < r) (hb : 0 < b) (hh : 0 < h)
   simp only [exists_base_iff (Pl := Pl)] at h0
   rw [sum_filter]
   refine h0.trans ?_
-  have h1 := lift_le hh (edgeLoads (load lhat (initialCounts n) (outcomeOf R FL Pl o))) P
   rw [sum_children_eq hh]
   simp only [treeUnits, Equiv.symm_apply_apply]
-  have h2 := channelEndCount_le (U0 := U0) (R := R) (FL := FL) (o := o) (Pl.party P)
-  have h3 := Nat.mul_le_mul_left
-    (4 + (2 * Fintype.card T.Nr * FL.lengthBound + 1 + Sm) * Fintype.card FL.Kind) h1
-  linarith
+  have h1 := Nat.mul_le_mul_left
+    (4 + (2 * Fintype.card T.Nr * FL.lengthBound + 1 + Sm) * Fintype.card FL.Kind)
+    (lift_le hh (edgeLoads (load lhat (initialCounts n) (outcomeOf R FL Pl o))) P)
+  linarith [channelEndCount_le (U0 := U0) (R := R) (FL := FL) (o := o) (Pl.party P)]
 
 end Cslib.Circuits.Arithmetic.Separation.Trees

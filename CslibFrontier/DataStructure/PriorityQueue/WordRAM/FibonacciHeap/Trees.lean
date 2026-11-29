@@ -217,63 +217,44 @@ theorem FHTree.root_mem_nodes {n : ℕ} (T : FHTree n) : T.root ∈ T.nodes :=
 theorem FHTree.size_pos {n : ℕ} (T : FHTree n) : 1 ≤ T.size :=
   match T with | .node _ _ => Nat.succ_pos _
 
+private theorem forestNodes_eq_flatMap {n : ℕ} (ts : List (FHTree n)) :
+    forestNodes ts = ts.flatMap FHTree.nodes := by
+  induction ts with
+  | nil => rfl
+  | cons T ts ih => rw [forestNodes, List.flatMap_cons, ih]
+
 theorem forestNodes_append {n : ℕ} (ts₁ ts₂ : List (FHTree n)) :
     forestNodes (ts₁ ++ ts₂) = forestNodes ts₁ ++ forestNodes ts₂ := by
-  induction ts₁ with
-  | nil => simp only [List.nil_append, forestNodes]
-  | cons T ts ih =>
-    simp only [List.cons_append, forestNodes, ih, List.append_assoc]
+  simp only [forestNodes_eq_flatMap, List.flatMap_append]
 
 theorem mem_forestNodes_iff {n : ℕ} {ts : List (FHTree n)} {x : Fin n} :
     x ∈ forestNodes ts ↔ ∃ T ∈ ts, x ∈ T.nodes := by
-  induction ts with
-  | nil => simp only [forestNodes, List.not_mem_nil, false_and, exists_false]
-  | cons T rest ih =>
-    simp only [forestNodes, List.mem_append, ih, List.mem_cons, exists_eq_or_imp]
+  rw [forestNodes_eq_flatMap, List.mem_flatMap]
 
 theorem forestNodes_perm {n : ℕ} {ts₁ ts₂ : List (FHTree n)} (hp : ts₁.Perm ts₂) :
     (forestNodes ts₁).Perm (forestNodes ts₂) := by
-  induction hp with
-  | nil => exact List.Perm.nil
-  | cons T _ ih =>
-    simp only [forestNodes]
-    exact List.Perm.append_left T.nodes ih
-  | swap T₁ T₂ ts =>
-    simp only [forestNodes, ← List.append_assoc]
-    exact List.Perm.append_right (forestNodes ts) List.perm_append_comm
-  | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
+  simpa only [forestNodes_eq_flatMap] using hp.flatMap_right FHTree.nodes
 
 theorem forestNodes_length_ge {n : ℕ} (ts : List (FHTree n)) :
     ts.length ≤ (forestNodes ts).length := by
   induction ts with
   | nil => simp only [List.length_nil, forestNodes, le_rfl]
   | cons T rest ih =>
-    simp only [List.length_cons, forestNodes, List.length_append]
-    have hpos := T.size_pos
-    unfold FHTree.size at hpos
-    omega
+    have hpos : 1 ≤ T.nodes.length := T.size_pos
+    simp only [List.length_cons, forestNodes, List.length_append]; omega
 
 theorem forestNodes_nodup_tree {n : ℕ} {ts : List (FHTree n)} (hnd : (forestNodes ts).Nodup)
     {T : FHTree n} (hT : T ∈ ts) : T.nodes.Nodup := by
-  obtain ⟨l₁, l₂, rfl⟩ := List.append_of_mem hT
-  rw [forestNodes_append, forestNodes] at hnd
-  exact (List.nodup_append.mp (List.nodup_append.mp hnd).2.1).1
+  rw [forestNodes_eq_flatMap] at hnd
+  exact (List.nodup_flatMap.mp hnd).1 T hT
 
 theorem forestNodes_nodup_disjoint {n : ℕ} {ts : List (FHTree n)} (hnd : (forestNodes ts).Nodup)
     {T₁ T₂ : FHTree n} (h₁ : T₁ ∈ ts) (h₂ : T₂ ∈ ts) (hne : T₁ ≠ T₂)
     {x : Fin n} (hx₁ : x ∈ T₁.nodes) (hx₂ : x ∈ T₂.nodes) : False := by
-  induction ts with
-  | nil => exact absurd h₁ List.not_mem_nil
-  | cons hd tl ih =>
-    simp only [forestNodes] at hnd
-    obtain ⟨_, hnd_tl, hdisj⟩ := List.nodup_append.mp hnd
-    rcases List.mem_cons.mp h₁ with rfl | h₁_tl
-    · rcases List.mem_cons.mp h₂ with rfl | h₂_tl
-      · exact hne rfl
-      · exact hdisj x hx₁ x (mem_forestNodes_iff.mpr ⟨T₂, h₂_tl, hx₂⟩) rfl
-    · rcases List.mem_cons.mp h₂ with rfl | h₂_tl
-      · exact hdisj x hx₂ x (mem_forestNodes_iff.mpr ⟨T₁, h₁_tl, hx₁⟩) rfl
-      · exact ih hnd_tl h₁_tl h₂_tl
+  rw [forestNodes_eq_flatMap] at hnd
+  have : Std.Symm (fun (T U : FHTree n) => List.Disjoint T.nodes U.nodes) :=
+    ⟨fun _ _ h => h.symm⟩
+  exact (List.nodup_flatMap.mp hnd).2.forall h₁ h₂ hne hx₁ hx₂
 
 /-! ## Subtree and root invariants -/
 
@@ -348,17 +329,13 @@ theorem ValidSubtree.weaken_pending {n : ℕ} {st : RawState n} (pending : Optio
   induction hT with
   | @mk u cs hin hmark hdeg hchild hpar hprio hrank _ ih =>
     refine ⟨hin, hmark, hdeg, hchild, hpar, hprio, fun i hi => ?_, ih⟩
-    have hr := hrank i hi
-    simp only [reduceCtorEq, ↓reduceIte, Nat.add_zero] at hr
-    omega
+    exact le_trans (by simpa using hrank i hi) (Nat.le_add_right _ _)
 
 theorem ValidSubtree.clear_pending {n : ℕ} {st : RawState n} {z : Fin n} {T : FHTree n}
     (hT : ValidSubtree st (some z) T) (hz : z ∉ forestNodes T.children) :
     ValidSubtree st none T :=
-  hT.frame (fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl⟩) fun x hx =>
-    ⟨rfl, rfl, rfl, by
-      have hne : x ≠ z := fun e => hz (e ▸ hx)
-      simp only [reduceCtorEq, Option.some.injEq, hne]⟩
+  hT.frame (fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl⟩) fun _ hx =>
+    ⟨rfl, rfl, rfl, iff_of_false nofun fun h => hz (Option.some.inj h ▸ hx)⟩
 
 theorem ValidSubtree.prioLT_of_mem_children {n : ℕ} {st : RawState n} {pending : Option (Fin n)}
     {T : FHTree n} (hT : ValidSubtree st pending T) :
@@ -404,9 +381,8 @@ private theorem fib_range_le_forestNodes {n : ℕ} :
     have h0 := h 0 (Nat.zero_lt_succ _)
     simp only [Nat.add_zero, List.getElem_cons_zero, FHTree.size] at h0
     have hrest := fib_range_le_forestNodes (k + 1) rest fun j hj => by
-      have hj' := h (j + 1) (Nat.succ_lt_succ hj)
-      have hk : k + (j + 1) = k + 1 + j := by omega
-      simpa only [hk, List.getElem_cons_succ] using hj'
+      simpa only [Nat.add_right_comm k 1 j, Nat.add_assoc k j 1, List.getElem_cons_succ] using
+        h (j + 1) (Nat.succ_lt_succ hj)
     have hsum_eq : (∑ j ∈ Finset.range rest.length, Nat.fib (k + (j + 1) - 1 + 2)) =
         ∑ j ∈ Finset.range rest.length, Nat.fib (k + 1 + j - 1 + 2) :=
       Finset.sum_congr rfl fun j _ => by rw [Nat.add_comm j 1, ← Nat.add_assoc]
@@ -443,7 +419,8 @@ theorem ValidSubtree.deg_bounds {n : ℕ} {st : RawState n} {T : FHTree n}
     (hT : ValidSubtree st none T) {m : ℕ} (hm : T.size ≤ m) :
     T.deg ≤ 2 * Nat.log 2 m + 1 ∧ T.deg + 1 ≤ m := by
   have hfib : Nat.fib (T.deg + 2) ≤ m := hT.fib_le_size.trans hm
-  exact ⟨deg_le_two_mul_log_add_one hfib, (deg_add_one_le_fib T.deg).trans hfib⟩
+  exact ⟨(Nat.le_two_mul_log_of_fib_le hfib).trans (Nat.le_succ _),
+    (deg_add_one_le_fib T.deg).trans hfib⟩
 
 /-! ## Constructing and linking root trees -/
 

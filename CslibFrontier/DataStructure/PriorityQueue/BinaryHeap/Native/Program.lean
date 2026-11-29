@@ -59,12 +59,8 @@ noncomputable def argument (i : Fin 6) : Fin registers := Backend.src family (.i
 noncomputable def bank (i : Fin 4) : Fin registers :=
   Backend.tmp family (.inr 1) ⟨i.val, by have := i.isLt; change i.val < 3 + _ + 1; omega⟩
 
-private theorem argument_source_aux (i : Fin 6) :
-    argument i = Backend.src family (.inl 2) i := rfl
-
 /-- The persistent/payload ABI uses the existing common Backend source positions. -/
-theorem argument_source (i : Fin 6) : argument i = Backend.src family (.inl 2) i :=
-  argument_source_aux i
+theorem argument_source (i : Fin 6) : argument i = Backend.src family (.inl 2) i := (rfl)
 
 private theorem argument_injective : Function.Injective argument :=
   Backend.src_injective family (.inl 2)
@@ -164,20 +160,14 @@ noncomputable def code : PQCode .exact registers where
   argK_input := by simp
   output_eq := rfl
 
-private theorem code_frontier_aux : code.frontierReg = Backend.frontier family := rfl
-
 /-- The ABI uses the common native frontier register. -/
-theorem code_frontier : code.frontierReg = Backend.frontier family := code_frontier_aux
-
-private theorem code_nReg_aux : code.nReg = argument 0 := rfl
+theorem code_frontier : code.frontierReg = Backend.frontier family := (rfl)
 
 /-- The runtime dimension occupies the first method-argument position. -/
-theorem code_nReg : code.nReg = argument 0 := code_nReg_aux
-
-private theorem code_baseReg_aux : code.baseReg = argument 3 := rfl
+theorem code_nReg : code.nReg = argument 0 := (rfl)
 
 /-- The persistent compact base occupies the fourth method-argument position. -/
-theorem code_baseReg : code.baseReg = argument 3 := code_baseReg_aux
+theorem code_baseReg : code.baseReg = argument 3 := (rfl)
 
 /-- Operation argument delivery preserves the frontier. -/
 theorem code_input_frontier : code.input (Backend.frontier family) = false := by
@@ -195,18 +185,14 @@ theorem code_input_argument (i : Fin 4) : code.input (argument (i.castAdd 2)) = 
     (bank_ne_argument 2 (i.castAdd 2)).symm, argument_injective.ne (Fin.ne_of_lt i.isLt),
     argument_injective.ne (Fin.ne_of_lt (Nat.lt_succ_of_lt i.isLt))⟩
 
-private theorem code_outFlag_aux : code.outFlag = bank 0 := rfl
-private theorem code_outV_aux : code.outV = bank 1 := rfl
-private theorem code_outK_aux : code.outK = bank 2 := rfl
-
 /-- The optional-result presence flag uses the first common output slot. -/
-theorem code_outFlag : code.outFlag = bank 0 := code_outFlag_aux
+theorem code_outFlag : code.outFlag = bank 0 := (rfl)
 
 /-- An extracted handle uses the second common output slot. -/
-theorem code_outV : code.outV = bank 1 := code_outV_aux
+theorem code_outV : code.outV = bank 1 := (rfl)
 
 /-- The established PQ key output uses the third common output slot. -/
-theorem code_outK : code.outK = bank 2 := code_outK_aux
+theorem code_outK : code.outK = bank 2 := (rfl)
 
 private theorem output_bank_aux (i : Fin 5) (j : Fin (certificates i).l) (a : Fin 4)
     (he : j.val = a.val) :
@@ -222,13 +208,10 @@ theorem output_bank (i : Fin 5) (j : Fin (certificates i).l) (a : Fin 4)
 private theorem clear_nodup_aux :
     [code.curReg, code.zeroReg, code.oneReg, code.baseReg, code.frontierReg].Nodup := by
   change [bank 0, bank 1, bank 2, argument 3, Backend.frontier family].Nodup
-  have h01 : bank 0 ≠ bank 1 := bank_injective.ne (by decide)
-  have h02 : bank 0 ≠ bank 2 := bank_injective.ne (by decide)
-  have h12 : bank 1 ≠ bank 2 := bank_injective.ne (by decide)
   simp only [List.nodup_cons, List.mem_cons, not_or, List.not_mem_nil, List.nodup_nil,
-    not_false_eq_true, and_true]
-  exact ⟨⟨h01, h02, bank_ne_argument 0 3, bank_ne_frontier 0⟩,
-    ⟨⟨h12, bank_ne_argument 1 3, bank_ne_frontier 1⟩,
+    not_false_eq_true, and_true, bank_injective.ne_iff]
+  exact ⟨⟨by decide, by decide, bank_ne_argument 0 3, bank_ne_frontier 0⟩,
+    ⟨⟨by decide, bank_ne_argument 1 3, bank_ne_frontier 1⟩,
       ⟨⟨bank_ne_argument 2 3, bank_ne_frontier 2⟩, argument_ne_frontier 3⟩⟩⟩
 
 /-- The existing generic zero-fill routine has five distinct registers on this ABI. -/
@@ -431,8 +414,6 @@ theorem span_exec {w n base : ℕ} (x : Data registers) (hx : x.Bounded w)
       y.Bounded w ∧ y.mem = x.mem ∧ y.regs code.baseReg = base ∧
       y.regs code.frontierReg = base + PriorityQueue.BinaryHeap.space n ∧
       y.regs code.nReg = n := by
-  change x.regs (Backend.frontier family) = base at hfront
-  change x.regs (argument 0) = n at hn
   have hin : x.regs ∘ (fun _ : Fin 1 => argument 0) =
       WordEncoding.encode (α := ℕ) n := funext fun _ => hn
   obtain ⟨y, hy, hb, hm, hf, ho, hframe⟩ := Initialize.reserve_exec
@@ -481,8 +462,6 @@ theorem setup_registers {w n base : ℕ} (x : Data registers) (hx : x.Bounded w)
       y.Bounded w ∧ y.mem = x.mem ∧ y.regs code.frontierReg = x.regs code.frontierReg ∧
       y.regs code.nReg = n ∧ y.regs code.baseReg = base ∧
       y.regs (argument 1) = base + n ∧ y.regs (argument 2) = 1 := by
-  change x.regs (argument 0) = n at hn
-  change x.regs (argument 3) = base at hb
   have hin : x.regs ∘ ![argument 0, argument 3] =
       WordEncoding.encode (α := ℕ × ℕ) (n, base) := funext fun i => by
     fin_cases i
@@ -494,12 +473,12 @@ theorem setup_registers {w n base : ℕ} (x : Data registers) (hx : x.Bounded w)
   obtain ⟨y, hy, hbounded, hm, ho, _, hframe⟩ := Initialize.metadata_exec
     (Backend.frontier family) ![argument 0, argument 3] metadataScratch
     metadataScratch_injective hd metadataScratch_ne_frontier hs (n, base) x hx hin hfit
-  refine ⟨y, hy, hbounded, congrArg Memory.State.mem hm,
-    congrArg Memory.State.frontier hm, ?_, ?_, ho 1, ho 2⟩
-  · exact (hframe _ (argument_ne_frontier 0)
-      (fun i => metadataScratch_ne_argument i 0 (by decide) (by decide))).trans hn
-  · exact (hframe _ (argument_ne_frontier 3)
-      (fun i => metadataScratch_ne_argument i 3 (by decide) (by decide))).trans hb
+  exact ⟨y, hy, hbounded, congrArg Memory.State.mem hm, congrArg Memory.State.frontier hm,
+    (hframe _ (argument_ne_frontier 0)
+      (fun i => metadataScratch_ne_argument i 0 (by decide) (by decide))).trans hn,
+    (hframe _ (argument_ne_frontier 3)
+      (fun i => metadataScratch_ne_argument i 3 (by decide) (by decide))).trans hb,
+    ho 1, ho 2⟩
 
 /-- The actual compact fresh initializer preserves the entire old memory. Its local-zero domain
 is exactly the original 3n+1 block, and its code and constant clock precede all runtime values.

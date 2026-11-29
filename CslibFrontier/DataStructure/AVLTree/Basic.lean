@@ -8,8 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.DataStructure.SearchTree.Cost
-public import Mathlib.Data.Nat.Fib.Basic
-public import Mathlib.Data.Nat.Log
+public import CslibFrontier.Foundations.Data.Nat.Fib
 
 /-!
 # Height-balanced AVL binary search trees
@@ -162,16 +161,6 @@ theorem HeightConsistent.eq_of_toBinaryTree_eq {t u : AVLTree α}
       obtain ⟨rfl, el, er⟩ := BinaryTree.node.inj eq
       rw [ht.1, hu.1, il ht.2.1 hu.2.1 el, ir ht.2.2 hu.2.2 er]
 
-/-- The Fibonacci step of the node-count bound: sibling heights `n`, `m` differing by at most `1`
-give `Nat.fib (1 + max n m + 2) ≤ Nat.fib (n + 2) + Nat.fib (m + 2)`. -/
-private theorem fib_one_add_max_add_two_le {n m : ℕ} (hnm : n ≤ m + 1) (hmn : m ≤ n + 1) :
-    Nat.fib (1 + max n m + 2) ≤ Nat.fib (n + 2) + Nat.fib (m + 2) := by
-  wlog hle : m ≤ n generalizing n m
-  · simpa only [max_comm, add_comm (Nat.fib (n + 2))] using this hmn hnm (by omega)
-  rw [max_eq_left hle, Nat.add_comm 1 n]
-  exact Nat.fib_add_two.trans_le ((Nat.add_le_add_right (Nat.fib_mono (by omega)) _).trans_eq
-    (Nat.add_comm _ _))
-
 /-- Fibonacci node-count lower bound ([Cormen et al., Problem 13-3(a)][CLRS2009]): any
 height-consistent, AVL-balanced tree `t` satisfies
 `Nat.fib (t.cachedHeight + 2) ≤ t.numNodes + 1`. -/
@@ -183,18 +172,10 @@ theorem fib_height_le_numNodes_add_one {t : AVLTree α}
   | node a h l r ihl ihr =>
     obtain ⟨rfl, hcl, hcr⟩ := hc
     obtain ⟨hlr, hrl, hbl, hbr⟩ := hb
-    have := fib_one_add_max_add_two_le hlr hrl
-    have := Nat.add_le_add (ihl hcl hbl) (ihr hcr hbr)
-    rw [numNodes_node, cachedHeight_node]
-    omega
-
-private theorem two_pow_half_succ_le_fib : ∀ h : ℕ, 2 ^ ((h + 1) / 2) ≤ Nat.fib (h + 2)
-  | 0 => by decide
-  | 1 => by decide
-  | h + 2 => by
-    have ih := two_pow_half_succ_le_fib h
-    have hmono : Nat.fib (h + 2) ≤ Nat.fib (h + 2 + 1) := Nat.fib_le_fib_succ
-    rw [Nat.add_right_comm h 2 1, Nat.add_div_right _ zero_lt_two, pow_succ, Nat.fib_add_two]
+    have := (Nat.fib_max_add_three_le hlr hrl).trans (Nat.add_le_add (ihl hcl hbl) (ihr hcr hbr))
+    rw [numNodes_node, cachedHeight_node,
+      show 1 + max l.cachedHeight r.cachedHeight + 2 = max l.cachedHeight r.cachedHeight + 3 by
+        omega]
     omega
 
 /-- Construct a node computing its cached height in `O(1)` from its children's cached heights. -/
@@ -255,15 +236,8 @@ theorem balance_ne_nil (a : α) (l r : AVLTree α) : balance a l r ≠ .nil := b
   have right (a : α) (l r : AVLTree α) : rotateRight a l r ≠ .nil := by cases l <;> nofun
   have left (a : α) (l r : AVLTree α) : rotateLeft a l r ≠ .nil := by cases r <;> nofun
   unfold balance
-  split
-  · split
-    · nofun
-    · split <;> apply right
-  · split
-    · split
-      · nofun
-      · split <;> apply left
-    · nofun
+  repeat' split
+  all_goals first | apply right | apply left | nofun
 
 /-- Single right rotation preserves `HeightConsistent`. -/
 theorem heightConsistent_rotateRight {a : α} {l r : AVLTree α}
@@ -286,23 +260,13 @@ theorem heightConsistent_balance {a : α} {l r : AVLTree α}
     (hl : HeightConsistent l) (hr : HeightConsistent r) :
     HeightConsistent (balance a l r) := by
   unfold balance
-  split
-  · cases l with
-    | nil => exact ⟨rfl, trivial, hr⟩
-    | node la lh ll lr =>
-      dsimp only
-      split
-      · exact heightConsistent_rotateRight hl hr
-      · exact heightConsistent_rotateRight (heightConsistent_rotateLeft hl.2.1 hl.2.2) hr
-  · split
-    · cases r with
-      | nil => exact ⟨rfl, hl, trivial⟩
-      | node ra rh rl rr =>
-        dsimp only
-        split
-        · exact heightConsistent_rotateLeft hl hr
-        · exact heightConsistent_rotateLeft hl (heightConsistent_rotateRight hr.2.1 hr.2.2)
-    · exact ⟨rfl, hl, hr⟩
+  repeat' split
+  all_goals first
+    | exact ⟨rfl, hl, hr⟩
+    | exact heightConsistent_rotateRight hl hr
+    | exact heightConsistent_rotateRight (heightConsistent_rotateLeft hl.2.1 hl.2.2) hr
+    | exact heightConsistent_rotateLeft hl hr
+    | exact heightConsistent_rotateLeft hl (heightConsistent_rotateRight hr.2.1 hr.2.2)
 
 /-- Main structural contract of `balance`: when `l` and `r` are height-consistent, balanced, and
 differ in height by at most `2`, `balance a l r` is balanced and its height lies in
@@ -421,12 +385,9 @@ theorem card_elements {t : AVLTree α} (ht : Ordered t) :
 /-- Logarithmic height bound ([Cormen et al., Problem 13-3(a)][CLRS2009]): every valid AVL tree `t`
 has height at most `2 * Nat.log 2 ((elements t).card + 1)` (in particular `0` when empty). -/
 theorem Valid.cachedHeight_le_two_mul_log {t : AVLTree α} (ht : Valid t) :
-    t.cachedHeight ≤ 2 * Nat.log 2 ((elements t).card + 1) := by
-  have hlog : (t.cachedHeight + 1) / 2 ≤ Nat.log 2 ((elements t).card + 1) :=
-    Nat.le_log_of_pow_le (by decide) <|
-      (two_pow_half_succ_le_fib t.cachedHeight).trans
-        (card_elements ht.ordered ▸ fib_height_le_numNodes_add_one ht.heightConsistent ht.balanced)
-  omega
+    t.cachedHeight ≤ 2 * Nat.log 2 ((elements t).card + 1) :=
+  Nat.le_two_mul_log_of_fib_le
+    (card_elements ht.ordered ▸ fib_height_le_numNodes_add_one ht.heightConsistent ht.balanced)
 
 /-- Executable membership search on `AVLTree α` without allocating `toBinaryTree`. -/
 @[expose] def contains (x : α) : AVLTree α → Bool
@@ -510,23 +471,8 @@ theorem elements_rotateLeft (a : α) (l r : AVLTree α) :
 theorem elements_balance (a : α) (l r : AVLTree α) :
     elements (balance a l r) = Insert.insert a (elements l ∪ elements r) := by
   unfold balance
-  split
-  · cases l with
-    | nil => rfl
-    | node la lh ll lr =>
-      dsimp only
-      split
-      · exact elements_rotateRight a _ r
-      · simp only [elements_rotateRight, elements_rotateLeft, elements_node]
-  · split
-    · cases r with
-      | nil => rfl
-      | node ra rh rl rr =>
-        dsimp only
-        split
-        · exact elements_rotateLeft a l _
-        · simp only [elements_rotateLeft, elements_rotateRight, elements_node]
-    · rfl
+  repeat' split
+  all_goals simp only [elements_mkNode, elements_rotateRight, elements_rotateLeft, elements_node]
 
 /-- Single right rotation preserves strict BST ordering. -/
 theorem ordered_rotateRight {a : α} {h : ℕ} {l r : AVLTree α}
@@ -591,12 +537,11 @@ theorem valid_and_height_balance (a : α) {l r : AVLTree α} (hl : Valid l) (hr 
       max l.cachedHeight r.cachedHeight ≤ (balance a l r).cachedHeight ∧
       (balance a l r).cachedHeight ≤ 1 + max l.cachedHeight r.cachedHeight ∧
       (l.cachedHeight ≤ r.cachedHeight + 1 → r.cachedHeight ≤ l.cachedHeight + 1 →
-        (balance a l r).cachedHeight = 1 + max l.cachedHeight r.cachedHeight) := by
-  obtain ⟨hbal, hheight⟩ :=
-    balanced_and_height_balance a hl.heightConsistent hr.heightConsistent hl.balanced
-      hr.balanced hlr hrl
-  exact ⟨⟨ordered_balance (h := 0) ⟨hl.ordered, hr.ordered, hla, har⟩,
-    heightConsistent_balance hl.heightConsistent hr.heightConsistent, hbal⟩, hheight⟩
+        (balance a l r).cachedHeight = 1 + max l.cachedHeight r.cachedHeight) :=
+  (balanced_and_height_balance a hl.heightConsistent hr.heightConsistent hl.balanced
+    hr.balanced hlr hrl).imp_left fun hbal =>
+      ⟨ordered_balance (h := 0) ⟨hl.ordered, hr.ordered, hla, har⟩,
+        heightConsistent_balance hl.heightConsistent hr.heightConsistent, hbal⟩
 
 /-- Insert `x` into an AVL tree, rebalancing ancestors along the search path
 ([Cormen et al., Problem 13-3(c)][CLRS2009]). Duplicate insertion leaves the node unchanged. -/

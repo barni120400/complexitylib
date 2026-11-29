@@ -8,7 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Foundations.Data.List.SortedAssoc
+import CslibFrontier.Foundations.Data.List.FoldMax
 import Mathlib.Algebra.BigOperators.Group.List.Basic
+import Mathlib.Order.Nat
 
 /-!
 # B+-trees
@@ -320,11 +322,16 @@ theorem heightRest_nil : heightRest ([] : List (Branch α β)) = 0 := rfl
 theorem heightRest_cons :
     heightRest ((k, c) :: rest) = max (c.height + 1) (heightRest rest) := rfl
 
+private theorem heightRest_eq_foldr :
+    heightRest rest = (rest.map fun e => e.child.height + 1).foldr max 0 := by
+  induction rest with
+  | nil => rfl
+  | cons e rest ih => exact congrArg (max (e.child.height + 1)) ih
+
 /-- A bound on the height contribution of a list of branches is a bound for every child. -/
 theorem heightRest_le_iff {n : ℕ} : heightRest rest ≤ n ↔ ∀ e ∈ rest, e.child.height + 1 ≤ n := by
-  induction rest with
-  | nil => simp [heightRest_nil]
-  | cons e _ ih => exact e.casesOn fun _ _ => by simp [heightRest_cons, ih]
+  rw [heightRest_eq_foldr]
+  exact List.foldr_map_max_le_iff fun e : Branch α β => e.child.height + 1
 
 /-- Mapping a leaf maps the values of its entries. -/
 @[simp] theorem map_leaf (f : β → γ) :
@@ -403,9 +410,7 @@ theorem size_node {first : BPlusTree α β} {rest : List (Branch α β)} :
 
 /-- Every tree has positive height: a leaf is a node on its own path. -/
 theorem height_pos : 0 < tr.height := by
-  cases tr with
-  | leaf => simp
-  | node => simp [height_node]
+  cases tr <;> simp [height_node]
 
 /-- The trees of height `1` are the leaves. -/
 theorem height_eq_one_iff : tr.height = 1 ↔ ∃ entries, tr = .leaf entries := by
@@ -413,8 +418,7 @@ theorem height_eq_one_iff : tr.height = 1 ↔ ∃ entries, tr = .leaf entries :=
   | leaf entries => simp
   | node first rest =>
     have := height_pos (tr := first)
-    simp only [height_node, reduceCtorEq, exists_false, iff_false]
-    omega
+    simp only [height_node, reduceCtorEq, exists_false, iff_false]; omega
 
 /-- Mapping over values maps the leaves. -/
 @[simp] theorem leaves_map (f : β → γ) :
@@ -444,14 +448,8 @@ theorem height_eq_one_iff : tr.height = 1 ↔ ∃ entries, tr = .leaf entries :=
   induction tr with
   | leaf entries => simp
   | node first rest ih₁ ih₂ =>
-    have h : heightRest (mapRest f rest) = heightRest rest := by
-      induction rest with
-      | nil => rfl
-      | cons e _ ih =>
-        rcases e with ⟨k, c⟩
-        rw [mapRest, heightRest_cons, heightRest_cons, ih₂ (k, c) List.mem_cons_self,
-          ih fun e' he' => ih₂ e' (List.mem_cons_of_mem _ he')]
-    rw [map_node, height_node, height_node, ih₁, h]
+    simp only [map_node, height_node, heightRest_eq_foldr, mapRest_eq_map, ih₁, List.map_map]
+    exact congrArg _ (congrArg _ (List.map_congr_left fun e he => by simp [ih₂ e he]))
 
 private theorem mem_children_cases {P : Prop} {c : BPlusTree α β} (hc : c ∈ tr.children)
     (hfirst : ∀ fst rest, tr = .node fst rest → c = fst → P)
@@ -467,13 +465,11 @@ private theorem mem_children_cases {P : Prop} {c : BPlusTree α β} (hc : c ∈ 
 
 /-- The entries of a child form a sublist of those of the tree. -/
 theorem toList_sublist_of_mem_children {c : BPlusTree α β} (hc : c ∈ tr.children) :
-    c.toList.Sublist tr.toList := by
-  refine mem_children_cases hc (fun _ _ htr hc => ?_) fun _ _ _ htr he hc => ?_
-  · rw [htr, hc, toList_node]
-    exact List.sublist_append_left _ _
-  · rw [htr, hc, toList_node, List.flatMap_def]
-    exact (List.sublist_flatten_of_mem
-      (List.mem_map_of_mem (f := fun e : Branch α β => e.child.toList) he)).trans
+    c.toList.Sublist tr.toList :=
+  mem_children_cases hc (fun _ _ htr hc => htr ▸ hc ▸ toList_node ▸ List.sublist_append_left _ _)
+    fun _ _ _ htr he hc => htr ▸ hc ▸ toList_node ▸ List.flatMap_def.symm ▸
+      (List.sublist_flatten_of_mem
+        (List.mem_map_of_mem (f := fun e : Branch α β => e.child.toList) he)).trans
         (List.sublist_append_right _ _)
 
 /-- A child among the branches is lower than its node. -/

@@ -155,9 +155,8 @@ private theorem Rep.of_eq {vs : List ℕ} {x y : Data 12} (h : Rep vs x)
 element once the array is nonempty. -/
 theorem Rep.space {vs : List ℕ} {x : Data 12} (h : Rep vs x) (hne : vs ≠ []) :
     x.regs frontier < 4 * vs.length := by
-  have hn : 0 < vs.length := List.length_pos_iff.mpr hne
-  have := h.capacity_le
-  have := h.frontier_eq
+  obtain ⟨_, hcap_pos, _, hcap_le, _, hfront_eq, _⟩ := h
+  have := List.length_pos_iff.mpr hne
   omega
 
 /-- The doubled frontier bound `x.regs frontier + 2 * x.regs cap` is bounded by `8 * vs.length + 3`
@@ -192,8 +191,7 @@ theorem grow_exec {w : ℕ} (x : Data 12) (h1 : Fits w 1)
       y.regs frontier = x.regs frontier + 2 * x.regs cap ∧
       (∀ i < x.regs len, y.mem (y.regs ptr + i) = x.mem (x.regs ptr + i)) ∧
       (∀ a, a < x.regs frontier ∨ x.regs frontier + 2 * x.regs cap ≤ a → y.mem a = x.mem a) := by
-  unfold grow
-  wram_exec
+  wram_exec [grow]
   refine WP.of_execWithin (alloc_exec (by decide) h1 (by wram_simp; fits)).within ?_
   wram_exec
   wram_call (copy_exec _ h1 ..) framed [Function.update_of_ne, Function.update_self] with v m hzm
@@ -270,8 +268,7 @@ theorem init_exec {w : ℕ} (x : Data 12) (h1 : Fits w 1) :
     ∃ y, Exec w initProgram x y 15 ∧
       Rep [] y ∧ y.regs frontier = 1 ∧ potential [] y = 0 ∧
       y.mem 0 = 0 ∧ (∀ a, 1 ≤ a → y.mem a = x.mem a) := by
-  unfold initProgram
-  wram_exec
+  wram_exec [initProgram]
   refine WP.Exact.of_exec (alloc_exec (by decide) h1 (by wram_simp; exact h1)) ?_
   wram_exec [Function.update_of_ne, Function.update_self]
   refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, fun i => Fin.elim0 i⟩, ?_, ?_, ?_, fun a ha => ?_⟩
@@ -394,9 +391,9 @@ theorem dispatch_exec {w : ℕ} (h1 : Fits w 1) {vs : List ℕ} {x : Data 12}
       get_exec hx₁_rep (harg ▸ hv.1) (hr.bounded.1 frontier)
     have hdest : ((implementation w).prepare (.get idx) x).regs dest = 1 := rfl
     wram_exec [hdest]
-    refine WP.Exact.of_exec he fun hb => ⟨?_, ⟨hb, hy_rep⟩, fun a _ => congrFun hy_mem a, ?_⟩
-    · simp [htemp, harg, spec]
-    · dsimp only [charge]; omega
+    refine WP.Exact.of_exec he fun hb =>
+      ⟨by simp [htemp, harg, spec], ⟨hb, hy_rep⟩, fun a _ => congrFun hy_mem a, ?_⟩
+    dsimp only [charge]; omega
 
 /-- Semantic realization certificate for the bounded-word dynamic array. -/
 @[expose] def certificate {w : ℕ} (h1 : Fits w 1) : DynamicCertificate (implementation w) w :=
@@ -493,11 +490,7 @@ theorem runClient_appendAll (w : ℕ) (vs us : List ℕ) :
     (spec w).runClient vs (appendAll us) = ((), vs ++ us, us.map Op.append) := by
   induction us generalizing vs with
   | nil => simp [appendAll]
-  | cons v us ih =>
-    rw [appendAll, DataStructure.StateTransitionSpec.runClient_liftBind]
-    dsimp only [spec, DataStructure.StateTransitionSpec.stepFn]
-    rw [ih (vs ++ [v]), List.append_assoc]
-    rfl
+  | cons v us ih => simp [appendAll, spec, ih (vs ++ [v]), List.append_assoc]
 
 /-- `appendAll us` is admissible from `vs` whenever every element of `us` fits `w` and
 `8 * (vs.length + us.length) + 4` fits `w`. -/

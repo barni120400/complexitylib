@@ -143,12 +143,6 @@ theorem IsCompetitiveEquilibrium.isInCore {E : ExchangeMarket I G} {x : I → G 
     E.IsInCore x := by
   refine ⟨heq.isFeasibleAllocation, fun S z hblock => ?_⟩
   obtain ⟨_, hz_nn, hz_endow, hz_le, ⟨i₀, hi₀S, hi₀_lt⟩⟩ := hblock
-  have hdem : ∀ i, x i ∈ Market.demandSet (E.utility i) p (E.income p i) :=
-    fun i => (E.mem_demandSet).1 (heq.2.1 i)
-  have hsum_lt : ∑ i ∈ S, E.income p i < ∑ i ∈ S, expenditure p (z i) :=
-    sum_lt_sum
-      (fun i hi => (hlns i).le_expenditure_of_mem_demandSet (hdem i) (hz_nn i hi) (hz_le i hi))
-      ⟨i₀, hi₀S, lt_expenditure_of_mem_demandSet (hdem i₀) (hz_nn i₀ hi₀S) hi₀_lt⟩
   have hsum_le : ∑ i ∈ S, expenditure p (z i) ≤ ∑ i ∈ S, E.income p i := by
     calc
       ∑ i ∈ S, expenditure p (z i) = ∑ g : G, p g * ∑ i ∈ S, z i g := by
@@ -159,7 +153,11 @@ theorem IsCompetitiveEquilibrium.isInCore {E : ExchangeMarket I G} {x : I → G 
       _ = ∑ i ∈ S, E.income p i := by
         simp only [income_eq, expenditure_eq_sum, mul_sum]
         exact sum_comm
-  linarith
+  exact not_exists_paretoImprovementOn (X := fun _ => {b | ∀ g, 0 ≤ b g})
+    (fun i _ => mem_demandSetOn.2 <| by
+      obtain ⟨hx, hmax⟩ := Market.mem_demandSet.1 ((E.mem_demandSet).1 (heq.2.1 i))
+      exact ⟨⟨hx.1, hx.2⟩, fun b' ⟨hb'1, hb'2⟩ => hmax b' ⟨hb'1, hb'2⟩⟩)
+    (fun i _ => hlns i) (fun i hi => hz_nn i hi) hsum_le ⟨hz_le, i₀, hi₀S, hi₀_lt⟩
 
 end Core
 
@@ -240,8 +238,8 @@ theorem eq_of_isInCore_replica {E : ExchangeMarket I G} {r : ℕ} [NeZero r]
   have hr_rpos : 0 < (r : ℝ) := Nat.cast_pos.2 hr_pos
   have : Nonempty (Fin r) := Fin.pos_iff_nonempty.1 hr_pos
   -- For each type `k : I`, pick a worst-off replica `cMin k : Fin r`.
-  choose cMin _ hcMin using fun k : I =>
-    exists_min_image univ (fun c : Fin r => E.utility k (y (k, c))) univ_nonempty
+  choose cMin hcMin using fun k : I =>
+    Finite.exists_min (fun c : Fin r => E.utility k (y (k, c)))
   -- Form the underdog coalition `U = {(k, cMin k) | k : I}` and type-average allocation `avg`.
   let emb : I ↪ I × Fin r := ⟨fun k => (k, cMin k), fun _ _ h => (Prod.mk.inj h).1⟩
   have hemb : ∀ k : I, emb k = (k, cMin k) := fun _ => rfl
@@ -260,20 +258,17 @@ theorem eq_of_isInCore_replica {E : ExchangeMarket I G} {r : ℕ} [NeZero r]
           rw [← sum_mul, hw_sum, one_mul]
       _ ≤ ∑ c : Fin r, (1 / (r : ℝ)) * E.utility k (y (k, c)) :=
           sum_le_sum fun c _ =>
-            mul_le_mul_of_nonneg_left (hcMin k c (mem_univ c)) (one_div_nonneg.2 hr_rpos.le)
+            mul_le_mul_of_nonneg_left (hcMin k c) (one_div_nonneg.2 hr_rpos.le)
   -- Show `U` blocks `y` via `z`.
   refine hcore.2 U z ⟨⟨emb i, mem_map.2 ⟨i, mem_univ i, rfl⟩⟩, ?_, ?_, ?_, ?_⟩
   · intro ic _ g
     simp only [z, avg, Finset.sum_apply, Pi.smul_apply, smul_eq_mul]
     exact sum_nonneg fun c _ => mul_nonneg (one_div_nonneg.2 hr_rpos.le) (hcore.1.1 (ic.1, c) g)
   · intro g
-    simp only [U, z, sum_map, hemb, replica_endowment]
-    have hsum_avg : ∑ k : I, avg k g = (1 / (r : ℝ)) * ∑ ic : I × Fin r, y ic g := by
-      simp only [avg, Finset.sum_apply, Pi.smul_apply, smul_eq_mul, ← mul_sum,
-        Fintype.sum_prod_type]
-    rw [hsum_avg, one_div_mul_eq_div, div_le_iff₀' hr_rpos, ← E.totalSupply_eq_sum,
-      ← E.replica_totalSupply]
-    exact hcore.1.2 g
+    simp only [U, z, avg, sum_map, hemb, replica_endowment, Finset.sum_apply, Pi.smul_apply,
+      smul_eq_mul, ← mul_sum]
+    rw [one_div_mul_eq_div, div_le_iff₀' hr_rpos, ← E.totalSupply_eq_sum, ← E.replica_totalSupply]
+    simpa only [Fintype.sum_prod_type] using hcore.1.2 g
   · intro ic hic
     obtain ⟨k, -, rfl⟩ := mem_map.1 hic
     exact (hmin_le k).trans (by
@@ -308,11 +303,10 @@ theorem exists_priceQuasiEquilibrium_of_forall_replica_isInCore [Nonempty I] [No
       ∀ i : I, expenditure p (x i) = E.income p i := by
   classical
   have hfeas1 := (hcore 1).1
-  have hx_feas : E.IsFeasibleAllocation x := by
-    refine ⟨fun i g => hfeas1.1 (i, 0) g, fun g => ?_⟩
-    have h := hfeas1.2 g
-    rw [E.replica_totalSupply 1 g, Nat.cast_one, one_mul] at h
-    simpa only [Fintype.sum_prod_type, Fin.sum_univ_one] using h
+  have hx_feas : E.IsFeasibleAllocation x :=
+    ⟨fun i g => hfeas1.1 (i, 0) g, fun g => by
+      simpa only [E.replica_totalSupply 1 g, Nat.cast_one, one_mul, Fintype.sum_prod_type,
+        Fin.sum_univ_one] using hfeas1.2 g⟩
   -- Convex hull of strictly-preferred net trades with free disposal, represented directly via
   -- nonempty `S : Finset I` and convex weights `α`.
   let K : Set (G → ℝ) :=
@@ -334,19 +328,16 @@ theorem exists_priceQuasiEquilibrium_of_forall_replica_isInCore [Nonempty I] [No
       let w₁ : I → ℝ := fun i => if i ∈ S₁ then t₁ * α₁ i else 0
       let w₂ : I → ℝ := fun i => if i ∈ S₂ then t₂ * α₂ i else 0
       let α : I → ℝ := fun i => w₁ i + w₂ i
-      have hw₁_nn (i : I) : 0 ≤ w₁ i := by
-        dsimp only [w₁]
+      have hw_nn {S' : Finset I} {t : ℝ} {α' : I → ℝ} (ht' : 0 ≤ t) (hα' : ∀ i ∈ S', 0 < α' i)
+          (i : I) : 0 ≤ if i ∈ S' then t * α' i else 0 := by
         split_ifs with h
-        exacts [mul_nonneg ht₁_pos.le (hα₁_pos i h).le, le_rfl]
-      have hw₂_nn (i : I) : 0 ≤ w₂ i := by
-        dsimp only [w₂]
-        split_ifs with h
-        exacts [mul_nonneg ht₂_pos.le (hα₂_pos i h).le, le_rfl]
+        exacts [mul_nonneg ht' (hα' i h).le, le_rfl]
       have hα_pos : ∀ i ∈ S, 0 < α i := fun i hi => by
         rcases mem_union.1 hi with hi₁ | hi₂
         · exact add_pos_of_pos_of_nonneg
-            (lt_of_lt_of_eq (mul_pos ht₁_pos (hα₁_pos i hi₁)) (ite_eq_left hi₁).symm) (hw₂_nn i)
-        · exact add_pos_of_nonneg_of_pos (hw₁_nn i)
+            (lt_of_lt_of_eq (mul_pos ht₁_pos (hα₁_pos i hi₁)) (ite_eq_left hi₁).symm)
+            (hw_nn ht₂_pos.le hα₂_pos i)
+        · exact add_pos_of_nonneg_of_pos (hw_nn ht₁_pos.le hα₁_pos i)
             (lt_of_lt_of_eq (mul_pos ht₂_pos (hα₂_pos i hi₂)) (ite_eq_left hi₂).symm)
       have hsum_w₁ : ∑ i ∈ S, w₁ i = t₁ := by
         rw [sum_ite_mem, inter_eq_right.2 subset_union_left, ← mul_sum, hα₁_sum, mul_one]
@@ -367,8 +358,9 @@ theorem exists_priceQuasiEquilibrium_of_forall_replica_isInCore [Nonempty I] [No
         · by_cases hi₂ : i ∈ S₂
           · have hαi : 0 < α i := hα_pos i hi
             obtain ⟨h1, h2⟩ := hconv i (hx_feas.1 i) ⟨hb₁_nn i hi₁, hb₁_gt i hi₁⟩
-              ⟨hb₂_nn i hi₂, hb₂_gt i hi₂⟩ (div_nonneg (hw₁_nn i) hαi.le)
-              (div_nonneg (hw₂_nn i) hαi.le) (by rw [← add_div, div_self hαi.ne'])
+              ⟨hb₂_nn i hi₂, hb₂_gt i hi₂⟩ (div_nonneg (hw_nn ht₁_pos.le hα₁_pos i) hαi.le)
+              (div_nonneg (hw_nn ht₂_pos.le hα₂_pos i) hαi.le)
+              (by rw [← add_div, div_self hαi.ne'])
             simp only [b, hi₁, hi₂, ↓reduceIte]
             refine ⟨h1, h2, fun g => ?_⟩
             simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul]
@@ -406,10 +398,10 @@ theorem exists_priceQuasiEquilibrium_of_forall_replica_isInCore [Nonempty I] [No
     rw [mem_negOrthant] at hz_neg
     let D : G → ℝ := fun g => ∑ i ∈ S, α i * (b i g - E.endowment i g)
     have hD_neg : ∀ g : G, 0 < -D g := fun g => neg_pos.2 (lt_of_le_of_lt (hz_le g) (hz_neg g))
-    obtain ⟨g₀, -, hg₀⟩ := exists_min_image univ (fun g : G => -D g) univ_nonempty
+    obtain ⟨g₀, hg₀⟩ := Finite.exists_min (fun g : G => -D g)
     set δ : ℝ := -D g₀
     have hδ_pos : 0 < δ := hD_neg g₀
-    have hD_le : ∀ g : G, D g ≤ -δ := fun g => by linarith [hg₀ g (mem_univ g)]
+    have hD_le : ∀ g : G, D g ≤ -δ := fun g => by linarith [hg₀ g]
     set B : ℝ := ∑ i ∈ S, ∑ g : G, |b i g - E.endowment i g|
     set M : ℕ := Nat.floor ((B + 1) / δ) + 1
     have hMδ_gt : B + 1 < (M : ℝ) * δ :=
@@ -422,8 +414,7 @@ theorem exists_priceQuasiEquilibrium_of_forall_replica_isInCore [Nonempty I] [No
     have : NeZero r := ⟨hr_pos.ne'⟩
     -- Build blocking coalition `C ⊆ I × Fin r` taking the first `k i` replicas of each `i ∈ S`.
     let slice : I → Finset (I × Fin r) := fun i =>
-      (univ.filter (fun c : Fin r => c.val < k i)).map
-        ⟨fun c => (i, c), fun _ _ h => (Prod.mk.inj h).2⟩
+      (univ.filter (fun c : Fin r => c.val < k i)).map ⟨fun c => (i, c), Prod.mk_right_injective i⟩
     let C : Finset (I × Fin r) := S.biUnion slice
     have hslice_disj : (S : Set I).PairwiseDisjoint slice := fun i₁ _ i₂ _ hne =>
       Finset.disjoint_left.2 fun _ hic₁ hic₂ => by
@@ -434,17 +425,10 @@ theorem exists_priceQuasiEquilibrium_of_forall_replica_isInCore [Nonempty I] [No
       intro i hi
       have hki_le : k i ≤ r := le_sup' k hi
       simp only [slice, card_map]
-      exact (Finset.card_bij (fun (c : Fin r) _ => c.val)
-        (fun c hc => mem_range.2 (mem_filter.1 hc).2)
-        (fun _ _ _ _ h => Fin.ext h)
-        (fun m hm => ⟨⟨m, lt_of_lt_of_le (mem_range.1 hm) hki_le⟩,
-          mem_filter.2 ⟨mem_univ _, mem_range.1 hm⟩, rfl⟩)).trans (card_range _)
+      rw [Fin.card_filter_val_lt, min_eq_right hki_le]
     have hmem_C : ∀ {ic : I × Fin r}, ic ∈ C ↔ ic.1 ∈ S ∧ ic.2.val < k ic.1 := by
       intro ⟨i, c⟩
-      simp only [C, mem_biUnion, slice, mem_map, mem_filter, mem_univ, true_and]
-      exact ⟨fun ⟨_, hjS, _, hc', h⟩ =>
-          ⟨(Prod.mk.inj h).1 ▸ hjS, (Prod.mk.inj h).1 ▸ (Prod.mk.inj h).2 ▸ hc'⟩,
-        fun ⟨hiS, hc⟩ => ⟨i, hiS, c, hc, rfl⟩⟩
+      simp [C, slice]
     have hic₀_mem : (i₀, (⟨0, hr_pos⟩ : Fin r)) ∈ C :=
       hmem_C.2 ⟨hi₀S, hk_pos i₀ hi₀S⟩
     refine (hcore r).2 C (fun ic => b ic.1)
@@ -454,9 +438,8 @@ theorem exists_priceQuasiEquilibrium_of_forall_replica_isInCore [Nonempty I] [No
       have hsum_C (f : I → ℝ) : ∑ ic ∈ C, f ic.1 = ∑ i ∈ S, (k i : ℝ) * f i := by
         rw [Finset.sum_biUnion hslice_disj]
         refine sum_congr rfl fun i hi => ?_
-        have hconst : ∀ ic ∈ slice i, f ic.1 = f i := fun _ hic =>
-          congrArg (fun p => f p.1) (mem_map.1 hic).choose_spec.2.symm
-        rw [sum_congr rfl hconst, sum_const, hcard_slice i hi, nsmul_eq_mul]
+        rw [← hcard_slice i hi, ← nsmul_eq_mul, ← sum_const]
+        simp [slice]
       simp only [replica_endowment]
       rw [hsum_C (fun i => b i g), hsum_C (fun i => E.endowment i g)]
       -- Bound `∑ i ∈ S, k i * (b i g - w i g) = M * D g + ∑ i ∈ S, (k i - M * α i) * (...) < 0`.

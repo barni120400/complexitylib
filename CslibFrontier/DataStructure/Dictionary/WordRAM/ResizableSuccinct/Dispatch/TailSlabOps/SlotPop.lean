@@ -174,19 +174,18 @@ theorem compPopBackSlotGenProg_effect {metaBase itemBase U V w N m_cap b : ℕ}
         fun idx hidx => ?_,
         fun idx hidx => ?_⟩
       · rw [htot1] at hidx ⊢
-        have hlt0 : idx < gm₀ 0 := by omega
-        rw [compQuotAt_of_lt s₁.mem hidx hlt0, congrFun hfr1.quot_eq idx, hq_f1]
+        rw [compQuotAt_of_lt s₁.mem hidx (Nat.lt_of_lt_of_le hidx (Nat.sub_le _ _)),
+          congrFun hfr1.quot_eq idx, hq_f1]
         simpa only [epochTotalSlots, physByBase, hb0, ↓reduceIte] using
-          hcpl.quot_eq idx (by simpa only [epochTotalSlots, hb0, ↓reduceIte] using hlt0)
+          hcpl.quot_eq idx (by simpa only [epochTotalSlots, hb0, ↓reduceIte] using
+              Nat.lt_of_lt_of_le hidx (Nat.sub_le _ _))
       · rw [htot1] at hidx ⊢
-        have hlt0 : idx < gm₀ 0 := by omega
-        rw [compValAt_of_lt s₁.mem hidx hlt0, congrFun hfr1.val_eq idx, hv_f1]
+        rw [compValAt_of_lt s₁.mem hidx (Nat.lt_of_lt_of_le hidx (Nat.sub_le _ _)),
+          congrFun hfr1.val_eq idx, hv_f1]
         simpa only [epochTotalSlots, physByBase, hb0, ↓reduceIte] using
-          hcpl.val_eq idx (by simpa only [epochTotalSlots, hb0, ↓reduceIte] using hlt0)
-    · have hcost : memoryCost (compPopBackSlotGenProg d) s = 6 := by
-        dsimp only [d, compPopBackSlotGenProg, compPopBackSingleGenProg]; simp [hb0]
-      simp only [hcost, slotPotential, hb0, ↓reduceIte]
-      omega
+          hcpl.val_eq idx (by simpa only [epochTotalSlots, hb0, ↓reduceIte] using
+              Nat.lt_of_lt_of_le hidx (Nat.sub_le _ _))
+    · simp [d, compPopBackSlotGenProg, compPopBackSingleGenProg, hb0, slotPotential]
   · have hb_pos : 0 < bucketBits N := Nat.pos_of_ne_zero hb0
     have hK_pos : 0 < slabSize N := slabSize_pos N
     have hr_pos : 1 ≤ gm₀ (gmRIdx b) := pos_gmRIdx_of_pos_bCount hb_pos hslot hb hbc
@@ -221,25 +220,43 @@ theorem compPopBackSlotGenProg_effect {metaBase itemBase U V w N m_cap b : ℕ}
         gm₀ (gmRIdx b) - 1 := by rw [← hcpl1.gm_eq, hrb1_s]
     have hqb1_f : gmAt 0 U V (ghostW w) N (epochHashSpace U (ghostW w) N) s_fix₁.mem (gmQIdx b) =
         gm₀ (gmQIdx b) := by rw [← hcpl1.gm_eq, hqb1_s]
+    let finish := compPopBackFinishProg (d, (gm₀ (gmRIdx b) - 1, gm₀ (gmQIdx b)))
+    let finishFix : Memory.Prog Unit :=
+      if gm₀ (gmRIdx b) - 1 = 0 then
+        if 0 < gm₀ (gmQIdx b) then
+          demoteSlabProg U V (ghostW w) N (epochHashSpace U (ghostW w) N) (0, b)
+        else pure ()
+      else pure ()
+    have hstate : s' = (Memory.spec 0).clientState s₁ finish := by
+      dsimp only [s', d, finish, compPopBackSlotGenProg, compPopBackMultiGenProg]
+      simp only [cpBucketBits_mk, hb0, ↓reduceIte, hq_eq, hr_eq]
+      rw [StateTransitionSpec.clientState_bind, StateTransitionSpec.clientState_bind,
+        clientResult_readCompGMGenProg hr_idx_lt, clientState_readCompGMGenProg,
+        StateTransitionSpec.clientState_bind, clientResult_readCompGMGenProg hq_idx_lt,
+        clientState_readCompGMGenProg, hrb1_s, hqb1_s]
+    have hstateFix : s_fix' = (Memory.spec 0).clientState s_fix₁ finishFix := by
+      dsimp only [s_fix', finishFix, popBackSlotProg, popBackSlotGenProg]
+      simp only [p_bucketBits_mk, hb0, ↓reduceIte, removeLastTailItemGenProg_mk,
+        readGMGenProg_mk, demoteSlabGenProg_mk, hq_eq_fix, hr_eq]
+      rw [StateTransitionSpec.clientState_bind, StateTransitionSpec.clientState_bind,
+        clientState_readGMProg, clientResult_readGMProg s_fix₁ hr_idx_lt,
+        StateTransitionSpec.clientState_bind, clientState_readGMProg,
+        clientResult_readGMProg s_fix₁ hq_idx_lt, hrb1_f, hqb1_f]
+    have hcost : memoryCost (compPopBackSlotGenProg d) s = 76 + memoryCost finish s₁ := by
+      dsimp only [d, finish, compPopBackSlotGenProg, compPopBackMultiGenProg]
+      simp only [cpBucketBits_mk, hb0, ↓reduceIte, hq_eq, hr_eq, Realization.memoryCost_bind',
+        memoryCost_compRemoveLastTailItemGenProg, memoryCost_readCompGMGenProg]
+      rw [clientResult_readCompGMGenProg hr_idx_lt, clientState_readCompGMGenProg,
+        clientResult_readCompGMGenProg hq_idx_lt, clientState_readCompGMGenProg, hrb1_s, hqb1_s]
+      dsimp only [s₁, d]
+      omega
     by_cases hdem : gm₀ (gmRIdx b) - 1 = 0 ∧ 0 < gm₀ (gmQIdx b)
     · obtain ⟨hr0, hq_pos⟩ := hdem
       have hs'_eq : s' = (Memory.spec 0).clientState s₁ (compDemoteSlabGenProg d) := by
-        dsimp only [s', d, compPopBackSlotGenProg, compPopBackMultiGenProg, compPopBackFinishProg]
-        simp only [cpBucketBits_mk, hb0, ↓reduceIte, hq_eq, hr_eq]
-        rw [StateTransitionSpec.clientState_bind, StateTransitionSpec.clientState_bind,
-          clientResult_readCompGMGenProg hr_idx_lt, clientState_readCompGMGenProg,
-          StateTransitionSpec.clientState_bind, clientResult_readCompGMGenProg hq_idx_lt,
-          clientState_readCompGMGenProg, hrb1_s, hqb1_s, ite_eq_left hr0, ite_eq_left hq_pos]
+        simpa only [finish, d, compPopBackFinishProg, hr0, hq_pos, ↓reduceIte] using hstate
       have hs_fix'_eq : s_fix' = (Memory.spec 0).clientState s_fix₁
           (demoteSlabProg U V (ghostW w) N (epochHashSpace U (ghostW w) N) (0, b)) := by
-        dsimp only [s_fix', popBackSlotProg, popBackSlotGenProg]
-        simp only [p_bucketBits_mk, hb0, ↓reduceIte, removeLastTailItemGenProg_mk,
-          readGMGenProg_mk, demoteSlabGenProg_mk, hq_eq_fix, hr_eq]
-        rw [StateTransitionSpec.clientState_bind, StateTransitionSpec.clientState_bind,
-          clientState_readGMProg, clientResult_readGMProg s_fix₁ hr_idx_lt,
-          StateTransitionSpec.clientState_bind, clientState_readGMProg,
-          clientResult_readGMProg s_fix₁ hq_idx_lt, hrb1_f, hqb1_f,
-          ite_eq_left hr0, ite_eq_left hq_pos]
+        simpa only [finishFix, hr0, hq_pos, ↓reduceIte] using hstateFix
       have hSN0 := hslot.multi_total_le hb_pos
       have hpre_dem : DemoteSlabInv U V (ghostW w) N (epochHashSpace U (ghostW w) N)
           0 b s_fix₁ := by
@@ -257,22 +274,15 @@ theorem compPopBackSlotGenProg_effect {metaBase itemBase U V w N m_cap b : ℕ}
       obtain ⟨_, _, _, _, hqb_f2, hrb_f2, hother_f2, _, _, _⟩ :=
         demoteSlabProg_effect hwg hb_pos s_fix₁ hpre_dem
       have hcost_tot : memoryCost (compPopBackSlotGenProg d) s ≤ 76 + (58 * slabSize N + 68) := by
-        dsimp only [d, compPopBackSlotGenProg, compPopBackMultiGenProg, compPopBackFinishProg]
-        simp only [cpBucketBits_mk, hb0, ↓reduceIte, hq_eq, hr_eq,
-          Realization.memoryCost_bind', memoryCost_compRemoveLastTailItemGenProg,
-          memoryCost_readCompGMGenProg]
-        rw [clientResult_readCompGMGenProg hr_idx_lt, clientState_readCompGMGenProg,
-          clientResult_readCompGMGenProg hq_idx_lt, clientState_readCompGMGenProg,
-          hrb1_s, hqb1_s, ite_eq_left hr0, ite_eq_left hq_pos]
-        dsimp only [s₁, d] at hcost2
-        omega
+        rw [hcost]
+        simpa only [finish, d, s₁, compPopBackFinishProg, hr0, hq_pos, ↓reduceIte] using
+          Nat.add_le_add_left hcost2 76
       have hr1_eq : gm₀ (gmRIdx b) = 1 := by omega
       have hupd : compGmAt metaBase U w N s'.mem (gmQIdx b) =
             (popBackCounts (slabSize N) (gm₀ (gmQIdx b)) (gm₀ (gmRIdx b))).1 ∧
           compGmAt metaBase U w N s'.mem (gmRIdx b) =
             (popBackCounts (slabSize N) (gm₀ (gmQIdx b)) (gm₀ (gmRIdx b))).2 := by
-        unfold popBackCounts
-        rw [hr1_eq, ite_eq_left ⟨rfl, hq_pos⟩, hs'_eq, hcpl2.gm_eq]
+        rw [popBackCounts, hr1_eq, ite_eq_left ⟨rfl, hq_pos⟩, hs'_eq, hcpl2.gm_eq]
         exact ⟨hqb_f2.trans (congrArg (· - 1) hqb1_f), hrb_f2⟩
       have hother_all : ∀ b' < numBuckets N, b' ≠ b →
           compGmAt metaBase U w N s'.mem (gmQIdx b') = gm₀ (gmQIdx b') ∧
@@ -282,38 +292,20 @@ theorem compPopBackSlotGenProg_effect {metaBase itemBase U V w N m_cap b : ℕ}
         exact ⟨hpres1.2.2.2.2.1 b' hb', hpres1.2.2.2.1 b' hb' hne⟩
       have hpot := slotPotential_popBack_le hb_pos hb hr_pos hr2_lt hupd hother_all
       rw [popBackWork, hr1_eq, ite_eq_left ⟨rfl, hq_pos⟩] at hpot
-      have h58_le : 58 * slabSize N ≤ 98 * slabSize N := Nat.mul_le_mul_right _ (by decide)
       exact ⟨hs'_eq ▸ hfr1.trans hfr2, hs'_eq ▸ hs_fix'_eq ▸ hcpl2, by omega⟩
     · have hndem1 : ¬ (gm₀ (gmRIdx b) = 1 ∧ 0 < gm₀ (gmQIdx b)) :=
         fun ⟨h1, h2⟩ => hdem ⟨by omega, h2⟩
-      have hite {α} (x y : α) :
-          (if gm₀ (gmRIdx b) - 1 = 0 then if 0 < gm₀ (gmQIdx b) then x else y else y) = y := by
-        split_ifs with h1 h2 <;> first | rfl | exact absurd ⟨h1, h2⟩ hdem
       have hs'_eq : s' = s₁ := by
-        dsimp only [s', d, compPopBackSlotGenProg, compPopBackMultiGenProg, compPopBackFinishProg]
-        simp only [cpBucketBits_mk, hb0, ↓reduceIte, hq_eq, hr_eq]
-        rw [StateTransitionSpec.clientState_bind, StateTransitionSpec.clientState_bind,
-          clientResult_readCompGMGenProg hr_idx_lt, clientState_readCompGMGenProg,
-          StateTransitionSpec.clientState_bind, clientResult_readCompGMGenProg hq_idx_lt,
-          clientState_readCompGMGenProg, hrb1_s, hqb1_s, hite,
-          StateTransitionSpec.clientState_pure]
+        rw [hstate]
+        dsimp only [finish, d, compPopBackFinishProg]
+        rw [← ite_and, ite_eq_right hdem, StateTransitionSpec.clientState_pure]
       have hs_fix'_eq : s_fix' = s_fix₁ := by
-        dsimp only [s_fix', popBackSlotProg, popBackSlotGenProg]
-        simp only [p_bucketBits_mk, hb0, ↓reduceIte, removeLastTailItemGenProg_mk,
-          readGMGenProg_mk, demoteSlabGenProg_mk, hq_eq_fix, hr_eq]
-        rw [StateTransitionSpec.clientState_bind, StateTransitionSpec.clientState_bind,
-          clientState_readGMProg, clientResult_readGMProg s_fix₁ hr_idx_lt,
-          StateTransitionSpec.clientState_bind, clientState_readGMProg,
-          clientResult_readGMProg s_fix₁ hq_idx_lt, hrb1_f, hqb1_f, hite,
-          StateTransitionSpec.clientState_pure]
+        rw [hstateFix]
+        dsimp only [finishFix]
+        rw [← ite_and, ite_eq_right hdem, StateTransitionSpec.clientState_pure]
       have hcost_tot : memoryCost (compPopBackSlotGenProg d) s = 76 := by
-        dsimp only [d, compPopBackSlotGenProg, compPopBackMultiGenProg, compPopBackFinishProg]
-        simp only [cpBucketBits_mk, hb0, ↓reduceIte, hq_eq, hr_eq,
-          Realization.memoryCost_bind', memoryCost_compRemoveLastTailItemGenProg,
-          memoryCost_readCompGMGenProg]
-        rw [clientResult_readCompGMGenProg hr_idx_lt, clientState_readCompGMGenProg,
-          clientResult_readCompGMGenProg hq_idx_lt, clientState_readCompGMGenProg,
-          hrb1_s, hqb1_s, hite, memoryCost_pure, Nat.add_zero]
+        simp only [hcost, finish, d, compPopBackFinishProg, ← ite_and, ite_eq_right hdem,
+          memoryCost_pure, Nat.add_zero]
       have hupd : compGmAt metaBase U w N s'.mem (gmQIdx b) =
             (popBackCounts (slabSize N) (gm₀ (gmQIdx b)) (gm₀ (gmRIdx b))).1 ∧
           compGmAt metaBase U w N s'.mem (gmRIdx b) =
@@ -339,8 +331,7 @@ private theorem realizesBounded_compPopBackFinish :
       (WordEncoding.encode (α := ((CompParams × (ℕ × ℕ)) × ℕ) × (ℕ × ℕ)))
       (WordEncoding.encode (α := Unit))
       CompPopBackFinishPre (fun _ _ => 0) := by
-  have hdm := realizesBounded_compDemoteSlabGen
-  realize
+  realize [realizesBounded_compDemoteSlabGen]
   rcases d with ⟨⟨⟨cp, ⟨metaBase, itemBase⟩⟩, b⟩, ⟨r_b_new, q_b⟩⟩
   dsimp only at *
   exact h.2 ‹r_b_new = 0› ‹0 < q_b›
@@ -390,8 +381,7 @@ private theorem compDemoteSlabPre_of_removeTail {metaBase itemBase U V w N m_cap
       exact hslot.multi_r_bounds hb_pos b' hb'
     · rw [← hcpl1.gm_eq, hgm1_eq, hpres1.1, hpres1.2.1]; omega
   have hm_cap1 : totalSlots N (compGmAt metaBase U w N s₁.mem) ≤ m_cap := by
-    unfold totalSlots at hm_cap ⊢; rw [ite_eq_right hb0] at hm_cap ⊢
-    rw [hgm1_eq, hpres1.1, hpres1.2.1]; omega
+    simp only [totalSlots, ite_eq_right hb0, hgm1_eq, hpres1.1, hpres1.2.1] at hm_cap ⊢; omega
   exact ⟨U, V, N, m_cap, s_fix₁, rfl, henv.of_mem_eq (by rw [hfr1.frontier_eq]),
     hb_pos, hpre_dem, hcpl1, hm_cap1⟩
 
@@ -400,10 +390,8 @@ private theorem realizesBounded_compPopBackMultiGen :
       (WordEncoding.encode (α := (CompParams × (ℕ × ℕ)) × ℕ))
       (WordEncoding.encode (α := Unit))
       CompRemoveLastTailPre (fun _ _ => 0) := by
-  have hrm := realizesBounded_compRemoveLastTailItemGen
-  have hrgm := realizesBounded_readCompGMGen
-  have hfin := realizesBounded_compPopBackFinish
-  realize
+  realize [realizesBounded_compRemoveLastTailItemGen, realizesBounded_readCompGMGen,
+    realizesBounded_compPopBackFinish]
   all_goals (
     rcases d with ⟨⟨cp, ⟨metaBase, itemBase⟩⟩, b⟩
     dsimp only at *
@@ -443,9 +431,7 @@ private theorem realizesBounded_compPopBackSingleGen :
     RealizesBounded .exact compPopBackSingleGenProg
       (WordEncoding.encode (α := CompParams × ℕ)) (WordEncoding.encode (α := Unit))
       CompPopBackSinglePre (fun _ _ => 0) := by
-  have hrgm := realizesBounded_readCompGMGen
-  have hwgm := realizesBounded_writeCompGMGen
-  realize
+  realize [realizesBounded_readCompGMGen, realizesBounded_writeCompGMGen]
   all_goals (
     rcases d with ⟨cp, metaBase⟩
     dsimp only at *
@@ -461,9 +447,7 @@ theorem realizesBounded_compPopBackSlotGen :
       (WordEncoding.encode (α := (CompParams × (ℕ × ℕ)) × ℕ))
       (WordEncoding.encode (α := Unit))
       CompPopBackSlotPre (fun _ _ => 0) := by
-  have hsng := realizesBounded_compPopBackSingleGen
-  have hmul := realizesBounded_compPopBackMultiGen
-  realize
+  realize [realizesBounded_compPopBackSingleGen, realizesBounded_compPopBackMultiGen]
   all_goals (
     rcases d with ⟨⟨cp, ⟨metaBase, itemBase⟩⟩, b⟩
     dsimp only at *
@@ -503,9 +487,9 @@ theorem validProg_compPopBackSlotGen {w : ℕ} {d : (CompParams × (ℕ × ℕ))
     have henv1 := henv.of_mem_eq (s' := s₁) (by rw [hfr1.frontier_eq])
     have hq_lt := gmQIdx_lt hb_pos hb
     have hr_lt := gmRIdx_lt hb_pos hb
-    have hq_eq : 4 + (b + b + b) = gmQIdx b := by unfold gmQIdx; omega
-    have hr_eq : gmQIdx b + 1 = gmRIdx b := rfl
-    rw [hq_eq, hr_eq]
+    have hqr : 4 + (b + b + b) + 1 = gmRIdx b ∧ 4 + (b + b + b) = gmQIdx b := by
+      simp only [gmRIdx, gmQIdx]; omega
+    rw [hqr.1, hqr.2]
     refine validProg_bind (validProg_readCompGMGen ⟨henv1.compMetaEnv, hr_lt⟩) ?_
     rw [clientState_readCompGMGenProg, clientResult_readCompGMGenProg hr_lt]
     refine validProg_bind (validProg_readCompGMGen ⟨henv1.compMetaEnv, hq_lt⟩) ?_

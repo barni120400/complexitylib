@@ -105,8 +105,7 @@ theorem clientResult_compLastSlotOfGenProg {U V w N metaBase b : ℕ} {s : Memor
       slotOf N (compGmAt metaBase U w N s.mem) b
         (bCount N (compGmAt metaBase U w N s.mem) b - 1) := by
   set gm := compGmAt metaBase U w N s.mem
-  simp only [compLastSlotOfGenProg, cpBucketBits_mk, cpGmTailPtrBase_mk, cpTailCap_mk,
-    cpNSubOne_mk, pure_bind]
+  simp only [compLastSlotOfGenProg, succinct_param_simps, pure_bind]
   by_cases hb0 : bucketBits N = 0
   · have hb_eq : b = 0 := by simp only [numBuckets, hb0, pow_zero] at hb; omega
     have h0_lt : 0 < globalMetaLen N := by unfold globalMetaLen; omega
@@ -114,10 +113,9 @@ theorem clientResult_compLastSlotOfGenProg {U V w N metaBase b : ℕ} {s : Memor
   · have hb_pos : 0 < bucketBits N := Nat.pos_of_ne_zero hb0
     have hr_pos : 1 ≤ gm (gmRIdx b) := pos_gmRIdx_of_pos_bCount hb_pos hslot hb hbc
     obtain ⟨hr_eq, hr_idx_lt, hptr_lt⟩ := lastTailPtr_read_bounds hslot hb_pos hb
-    rw [ite_eq_right hb0, hr_eq, prog_clientResult_bind, clientResult_readCompGMGenProg hr_idx_lt,
-      clientState_readCompGMGenProg, prog_clientResult_bind,
-      clientResult_readCompGMGenProg hptr_lt, clientState_readCompGMGenProg,
-      prog_clientResult_pure]
+    simp only [client_simps, StateTransitionSpec.clientState, ite_eq_right hb0, hr_eq,
+      clientResult_readCompGMGenProg hr_idx_lt, runClient_state_readCompGMGenProg]
+    rw [clientResult_readCompGMGenProg hptr_lt]
     simp only [slotOf, bCount, hb0, ↓reduceIte, hb, Nat.add_sub_assoc hr_pos,
       Nat.add_sub_cancel_left, Nat.not_lt.mpr (Nat.le_add_right _ _)]
     rfl
@@ -137,15 +135,13 @@ theorem realizesBounded_compLastSlotOfGen :
     RealizesBounded .exact compLastSlotOfGenProg
       (WordEncoding.encode (α := (CompParams × ℕ) × ℕ)) (WordEncoding.encode (α := ℕ))
       CompLastSlotOfPre (fun _ _ => 0) := by
-  have hgm := realizesBounded_readCompGMGen
-  realize
+  realize [realizesBounded_readCompGMGen]
   all_goals (
     rcases d with ⟨⟨cp, metaBase⟩, b⟩
     obtain ⟨U, V, N, hw, hN, hnU, hU, hV, rfl, hfr, hslot, hb, hbc⟩ := h
     have h0_lt : 0 < globalMetaLen N := by unfold globalMetaLen; omega
-    simp only [cpBucketBits_mk, cpGmTailPtrBase_mk, cpTailCap_mk, cpNSubOne_mk,
-      StateTransitionSpec.clientState, clientResult_readCompGMGenProg h0_lt,
-      runClient_state_readCompGMGenProg] at *)
+    simp only [succinct_param_simps, StateTransitionSpec.clientState,
+      clientResult_readCompGMGenProg h0_lt, runClient_state_readCompGMGenProg] at *)
   all_goals try exact ⟨⟨U, V, N, hw, hN, hnU, hU, hV, rfl, hfr⟩, h0_lt⟩
   · have hb_eq : b = 0 := by simp only [numBuckets, hc, pow_zero] at hb; omega
     unfold bCount at hbc; simp only [hc, ↓reduceIte, hb_eq] at hbc; exact hbc
@@ -175,7 +171,7 @@ theorem validProg_compLastSlotOfGen {w : ℕ} {d : (CompParams × ℕ) × ℕ} {
   obtain ⟨U, V, N, hw, hN, hnU, hU, hV, rfl, hfr, hslot, hb, _hbc⟩ := h
   have henv : CompMetaEnv w (mkCompParams U V w N) metaBase s :=
     ⟨U, V, N, hw, hN, hnU, hU, hV, rfl, hfr⟩
-  simp only [compLastSlotOfGenProg, pure_bind, cpBucketBits_mk, cpGmTailPtrBase_mk, cpTailCap_mk]
+  simp only [compLastSlotOfGenProg, pure_bind, succinct_param_simps]
   refine validProg_ite
     (fun _ => validProg_bind
       (validProg_readCompGMGen ⟨henv, by simp only [globalMetaLen]; omega⟩) (validProg_pure _))
@@ -230,10 +226,8 @@ theorem memoryCost_compResolveIndexedSlotGenProg_le
     memoryCost (compResolveIndexedSlotGenProg d) s ≤ 4 := by
   rcases d with ⟨⟨⟨cp, metaBase⟩, b⟩, j⟩
   dsimp only [compResolveIndexedSlotGenProg, compResolveMultiSlotGenProg]
-  split_ifs
-  · simp
-  · rw [Realization.memoryCost_bind', memoryCost_readCompGMGenProg, clientState_readCompGMGenProg]
-    split_ifs <;> simp
+  split_ifs <;> simp [memoryCost_readCompGMGenProg]
+  split_ifs <;> simp
 
 /-- The slab of local slot `j < effBucketCap N` has a `slabDir` entry inside `GlobalMeta`. -/
 private theorem slabDir_read_bounds {N b j : ℕ} (hb_pos : 0 < bucketBits N)
@@ -267,9 +261,8 @@ theorem clientResult_compResolveIndexedSlotGenProg {U V w N metaBase b j : ℕ} 
   · have hb_pos : 0 < bucketBits N := Nat.pos_of_ne_zero hb0
     have hq_idx_lt : gmQIdx b < globalMetaLen N := gmQIdx_lt hb_pos hb
     have hq_eq : 4 + (b + b + b) = gmQIdx b := by simp only [gmQIdx]; omega
-    simp only [compResolveIndexedSlotGenProg, compResolveMultiSlotGenProg, cpBucketBits_mk,
-      cpSlabSize_mk, cpGmSlabDirBase_mk, cpDirSlabs_mk, cpSlabSizeSubOne_mk, cpGmTailPtrBase_mk,
-      cpTailCap_mk, cpNSubOne_mk, hb0, ↓reduceIte, hq_eq]
+    simp only [compResolveIndexedSlotGenProg, compResolveMultiSlotGenProg, succinct_param_simps,
+      hb0, ↓reduceIte, hq_eq]
     rw [prog_clientResult_bind, clientResult_readCompGMGenProg hq_idx_lt,
       clientState_readCompGMGenProg]
     by_cases hj_slab : j < compGmAt metaBase U w N s.mem (gmQIdx b) * slabSize N
@@ -299,8 +292,7 @@ private theorem realizesBounded_compResolveMultiSlotGen :
     RealizesBounded .exact compResolveMultiSlotGenProg
       (WordEncoding.encode (α := ((CompParams × ℕ) × ℕ) × ℕ)) (WordEncoding.encode (α := ℕ))
       CompResolveMultiSlotPre (fun _ _ => 0) := by
-  have hgm := realizesBounded_readCompGMGen
-  realize
+  realize [realizesBounded_readCompGMGen]
   all_goals (
     rcases d with ⟨⟨⟨cp, metaBase⟩, b⟩, j⟩
     obtain ⟨U, V, N, hw, hN, hnU, hU, hV, rfl, hfr, hb_pos, hslot, hb, hj_bc, hj_cap⟩ := h
@@ -314,8 +306,7 @@ private theorem realizesBounded_compResolveMultiSlotGen :
     obtain ⟨-, hdir_lt⟩ := slabDir_read_bounds hb_pos hb hj_cap
     have hbc_le : bCount N (compGmAt metaBase U w N s.mem) b ≤ N := bCount_le_n_max hslot b
     unfold bCount at hbc_le; simp only [hb_ne, ↓reduceIte, hb] at hbc_le
-    simp only [cpSlabSize_mk, cpGmSlabDirBase_mk, cpDirSlabs_mk, cpSlabSizeSubOne_mk,
-      cpGmTailPtrBase_mk, cpTailCap_mk, cpNSubOne_mk, hq_eq, StateTransitionSpec.clientState,
+    simp only [succinct_param_simps, hq_eq, StateTransitionSpec.clientState,
       clientResult_readCompGMGenProg hq_idx_lt, runClient_state_readCompGMGenProg] at *)
   all_goals try exact hK.ne'
   all_goals try exact ⟨henv, hq_idx_lt⟩
@@ -358,12 +349,11 @@ theorem realizesBounded_compResolveIndexedSlotGen :
     RealizesBounded .exact compResolveIndexedSlotGenProg
       (WordEncoding.encode (α := ((CompParams × ℕ) × ℕ) × ℕ)) (WordEncoding.encode (α := ℕ))
       CompResolveIndexedSlotPre (fun _ _ => 0) := by
-  have hm := realizesBounded_compResolveMultiSlotGen
-  realize
+  realize [realizesBounded_compResolveMultiSlotGen]
   rcases d with ⟨⟨⟨cp, metaBase⟩, b⟩, j⟩
   obtain ⟨U, V, N, hw, hN, hnU, hU, hV, rfl, hfr, hslot, hb, hj_bc, hj_cap⟩ := h
   simp only [cpBucketBits_mk] at *
-  · exact ⟨U, V, N, hw, hN, hnU, hU, hV, rfl, hfr, Nat.pos_of_ne_zero hc, hslot, hb, hj_bc, hj_cap⟩
+  exact ⟨U, V, N, hw, hN, hnU, hU, hV, rfl, hfr, Nat.pos_of_ne_zero hc, hslot, hb, hj_bc, hj_cap⟩
 
 theorem validProg_compResolveIndexedSlotGen {w : ℕ} {d : ((CompParams × ℕ) × ℕ) × ℕ}
     {s : Memory.State} (h : CompResolveIndexedSlotPre w d s) :
@@ -372,8 +362,7 @@ theorem validProg_compResolveIndexedSlotGen {w : ℕ} {d : ((CompParams × ℕ) 
   obtain ⟨U, V, N, hw, hN, hnU, hU, hV, rfl, hfr, hslot, hb, hj_bc, hj_cap⟩ := h
   have henv : CompMetaEnv w (mkCompParams U V w N) metaBase s :=
     ⟨U, V, N, hw, hN, hnU, hU, hV, rfl, hfr⟩
-  simp only [compResolveIndexedSlotGenProg, compResolveMultiSlotGenProg, cpBucketBits_mk,
-    cpSlabSize_mk, cpGmSlabDirBase_mk, cpDirSlabs_mk, cpGmTailPtrBase_mk, cpTailCap_mk]
+  simp only [compResolveIndexedSlotGenProg, compResolveMultiSlotGenProg, succinct_param_simps]
   refine validProg_ite (fun _ => validProg_pure j) (fun hb0 => ?_)
   have hb_pos : 0 < bucketBits N := Nat.pos_of_ne_zero hb0
   have hq_idx_lt : gmQIdx b < globalMetaLen N := gmQIdx_lt hb_pos hb

@@ -12,6 +12,7 @@ public import Mathlib.Analysis.Real.Sqrt
 import CslibFrontier.Computability.Circuit.Frontier.IncidenceComponents
 import CslibFrontier.Foundations.Combinatorics.HypergraphCut
 import CslibFrontier.Tactic.LinarithCast
+import Mathlib.Combinatorics.Enumerative.DoubleCounting
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 
@@ -75,11 +76,9 @@ noncomputable def inputDegree (p : Program signature n g) (i : Fin n) : ℕ :=
 theorem sum_inputDegree (p : Program signature n g) :
     ∑ i, inputDegree p i = ∑ gate : inputGates p, (inputSupport p gate.val).card := by
   classical
-  simp only [inputDegree, card_filter]
-  rw [sum_comm]
-  refine sum_congr rfl fun gate _ => ?_
-  rw [← card_filter]
-  simp [inputSupport]
+  simpa only [inputDegree, bipartiteAbove, bipartiteBelow, filter_mem_eq_inter, univ_inter] using
+    sum_card_bipartiteAbove_eq_sum_card_bipartiteBelow
+      (s := univ) (t := univ) (fun i (gate : inputGates p) => i ∈ inputSupport p gate.val)
 
 /-- Fixing high-incidence coordinates leaves degree at most `T`; their number times `T + 1`
 is at most the total direct input incidence bound. -/
@@ -90,15 +89,11 @@ theorem exists_fixed_inputs_of_inputSupport_card_le (p : Program signature n g)
   classical
   let F := univ.filter fun i => T < inputDegree p i
   refine ⟨F, fun i hi => by simpa [F] using hi, ?_⟩
-  · calc
-      (T + 1) * F.card = ∑ _i ∈ F, (T + 1) := by simp [mul_comm]
-      _ ≤ ∑ i ∈ F, inputDegree p i := sum_le_sum fun i hi =>
-        (mem_filter.mp hi).2
-      _ ≤ ∑ i, inputDegree p i := sum_le_sum_of_subset_of_nonneg (subset_univ _)
-        (fun _ _ _ => Nat.zero_le _)
-      _ = ∑ gate : inputGates p, (inputSupport p gate.val).card := sum_inputDegree p
-      _ ≤ ∑ _gate : inputGates p, d := sum_le_sum fun gate _ => hd gate.val
-      _ = d * (inputGates p).card := by simp [mul_comm]
+  simpa only [card_univ, Fintype.card_coe, Nat.mul_comm] using
+    (card_mul_le_card_mul (s := F) (t := univ) (m := T + 1) (n := d)
+      (fun i (gate : inputGates p) => i ∈ inputSupport p gate.val)
+      (fun i hi => (mem_filter.mp hi).2)
+      (fun gate _ => (card_le_card fun _ hi => (mem_filter.mp hi).2).trans (hd gate.val)))
 
 private noncomputable def residualSupport (p : Program signature n g)
     (F : Finset (Fin n)) (gate : Fin g) : Finset ↥Fᶜ :=
@@ -113,18 +108,15 @@ private theorem mem_residualSupport (p : Program signature n g) (F : Finset (Fin
 
 private theorem card_residualSupport_le (p : Program signature n g) (F : Finset (Fin n))
     (gate : Fin g) :
-    (residualSupport p F gate).card ≤ (inputSupport p gate).card := by
-  classical
-  rw [residualSupport, card_subtype]
-  exact card_filter_le _ _
+    (residualSupport p F gate).card ≤ (inputSupport p gate).card :=
+  open scoped Classical in (card_subtype _ _).trans_le (card_filter_le _ _)
 
 private theorem card_filter_inputGates (p : Program signature n g) (P : Fin g → Prop)
     [DecidablePred P] (hP : ∀ gate, P gate → gate ∈ inputGates p) :
     (univ.filter fun gate : inputGates p => P gate.val).card = (univ.filter P).card := by
   classical
   rw [← card_image_of_injective _ Subtype.val_injective]
-  congr 1
-  ext gate
+  refine congrArg card (ext fun gate => ?_)
   simp only [mem_image, mem_filter, mem_univ, true_and]
   exact ⟨fun ⟨_, hj, h⟩ => h ▸ hj, fun hg => ⟨⟨gate, hP gate hg⟩, hg, rfl⟩⟩
 
@@ -317,10 +309,10 @@ theorem two_mul_lt_inputGates_of_inputSupport_card_le_three (p : Program signatu
   have hFR : (F.card : ℝ) ≤ (3 : ℝ) / (T + 1) * (inputGates p).card := by
     rw [div_mul_eq_mul_div, le_div_iff₀ (by positivity : (0 : ℝ) < T + 1)]
     have h' : ((T + 1 : ℕ) : ℝ) * F.card ≤ (3 : ℝ) * (inputGates p).card := mod_cast hF
-    push_cast at h'; nlinarith
-  have hcoeff : (6 : ℝ) / (T + 1) = 2 * (3 / (T + 1)) := by ring
-  rw [hcoeff]
-  nlinarith
+    push_cast at h'
+    nlinarith
+  rw [div_eq_mul_inv] at hFR ⊢
+  linarith
 
 /-- The incidence lower bound for a native single-output threshold circuit whose output
 selects a gate, assuming each gate reads at most three original inputs. -/
@@ -331,10 +323,9 @@ theorem circuit_two_mul_lt_of_inputSupport_card_le_three (c : Circuit signature 
     (hsupport : ∀ gate, (inputSupport c.program gate).card ≤ 3)
     (T : ℕ) (hK : K ≤ 2 ^ k) :
     (2 * n : ℝ) < (3 + 6 / (T + 1 : ℝ)) * (inputGates c.program).card +
-      (max 3 T : ℕ) * (Nat.log 2 (n + (inputGates c.program).card) : ℝ) + 6 * k + 1 := by
-  obtain ⟨gate, hgate⟩ := houtput
-  apply two_mul_lt_inputGates_of_inputSupport_card_le_three
-    c.program (fun z => z gate) ?_ hf hsupport T hK
-  simpa only [Circuit.eval_of_output_eq_gate hgate] using hcomputes
+      (max 3 T : ℕ) * (Nat.log 2 (n + (inputGates c.program).card) : ℝ) + 6 * k + 1 :=
+  let ⟨gate, hgate⟩ := houtput
+  two_mul_lt_inputGates_of_inputSupport_card_le_three c.program (· gate)
+    (by simpa only [Circuit.eval_of_output_eq_gate hgate] using hcomputes) hf hsupport T hK
 
 end Cslib.Circuits.Boolean.WeightedThreshold
